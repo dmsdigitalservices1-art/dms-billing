@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<meta name="description" content="DMS Billing — Digital Marketing Service & Academy billing, invoices, payments and Excel backup.">
+<title>DMS Billing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<style>
+:root{
+  --black:#050505; --panel:#11100e; --panel2:#191713; --line:rgba(255,176,0,.22);
+  --gold:#FFB000; --orange:#FF6A00; --white:#ffffff; --muted:#cfc7b8;
+  --green:#35d07f; --red:#ff5a5a; --radius:18px;
+  --shadow:0 18px 50px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;overflow-x:hidden}
+body{
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(255,106,0,.20), transparent 60%),
+    radial-gradient(800px 500px at -10% 20%, rgba(255,176,0,.14), transparent 60%),
+    var(--black);
+  color:var(--white);
+  font-family:"Sora",system-ui,-apple-system,"Segoe UI",sans-serif;
+  min-height:100vh;
+}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer;min-height:44px}
+a{color:var(--gold)}
+
+/* ---------- scattered floating chips ---------- */
+.scatter{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.chip{
+  position:absolute;white-space:nowrap;padding:.38rem .8rem;border-radius:999px;
+  border:1px solid rgba(255,176,0,.28);color:rgba(255,255,255,.82);
+  background:rgba(20,17,12,.55);backdrop-filter:blur(3px);
+  font-family:"Space Grotesk",sans-serif;font-weight:700;letter-spacing:.02em;
+  animation:drift var(--dur,9s) ease-in-out infinite alternate;
+  will-change:transform;
+}
+.chip.hot{color:#fff;border-color:rgba(255,106,0,.65);background:rgba(255,106,0,.16)}
+.chip.faint{opacity:.42}
+@keyframes drift{
+  from{transform:translate(0,0) rotate(var(--rot,0deg))}
+  to{transform:translate(var(--dx,18px),var(--dy,-22px)) rotate(calc(var(--rot,0deg) + 3deg))}
+}
+
+/* ---------- opening ---------- */
+#opening{
+  position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;overflow:hidden;text-align:center;
+  background:
+    radial-gradient(700px 420px at 50% 42%, rgba(255,106,0,.22), transparent 65%),
+    radial-gradient(500px 300px at 50% 110%, rgba(255,176,0,.16), transparent 60%),
+    #030303;
+  transition:opacity .55s ease, visibility .55s;
+}
+#opening.hide{opacity:0;visibility:hidden;pointer-events:none}
+.cross{position:absolute;left:50%;top:44%;width:min(88vw,720px);height:min(88vw,720px);
+  transform:translate(-50%,-50%);pointer-events:none}
+.beam{position:absolute;left:50%;top:50%;width:130%;height:14px;border-radius:999px;
+  background:linear-gradient(90deg,transparent,var(--orange) 22%,#ffb37a 50%,var(--orange) 78%,transparent);
+  box-shadow:0 0 34px rgba(255,106,0,.85),0 0 90px rgba(255,106,0,.45);
+  animation:beamPulse 2.6s ease-in-out infinite alternate}
+.beam.b1{transform:translate(-50%,-50%) rotate(38deg)}
+.beam.b2{transform:translate(-50%,-50%) rotate(-38deg);animation-delay:.7s}
+.beam::after{content:"";position:absolute;inset:4px 8%;border-radius:999px;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.9),transparent);
+  animation:shimmer 2.2s linear infinite}
+@keyframes beamPulse{from{opacity:.55;filter:brightness(.9)}to{opacity:1;filter:brightness(1.35)}}
+@keyframes shimmer{from{transform:translateX(-55%)}to{transform:translateX(55%)}}
+.diamond{position:absolute;width:16px;height:16px;background:var(--gold);
+  transform:rotate(45deg);box-shadow:0 0 22px rgba(255,176,0,.95);
+  animation:twinkle 1.8s ease-in-out infinite alternate}
+@keyframes twinkle{from{scale:.7;opacity:.6}to{scale:1.25;opacity:1}}
+.ring{position:absolute;left:50%;top:44%;width:min(72vw,520px);aspect-ratio:1;border-radius:50%;
+  transform:translate(-50%,-50%);border:2px solid rgba(255,176,0,.35);
+  border-top-color:var(--orange);border-bottom-color:var(--gold);
+  animation:spin 9s linear infinite;pointer-events:none;
+  box-shadow:0 0 60px rgba(255,106,0,.25) inset}
+@keyframes spin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+.spark{position:absolute;width:6px;height:6px;border-radius:50%;background:var(--gold);
+  box-shadow:0 0 14px var(--orange);animation:sparkFly var(--dur,3s) linear infinite;opacity:0}
+@keyframes sparkFly{
+  0%{transform:translate(0,0) scale(.5);opacity:0}
+  15%{opacity:1}
+  100%{transform:translate(var(--sx,120px),var(--sy,-140px)) scale(1.2);opacity:0}
+}
+.dms-letters{position:relative;z-index:2;display:flex;gap:.04em;line-height:.95;
+  font-weight:900;font-size:clamp(88px,24vw,230px);letter-spacing:.01em;
+  perspective:900px;filter:drop-shadow(0 22px 34px rgba(0,0,0,.75))}
+.letter{display:inline-block;position:relative;
+  text-shadow:0 4px 0 rgba(0,0,0,.35),0 0 34px rgba(255,176,0,.28)}
+.letter.d,.letter.s{color:#fff}
+.letter.m{color:var(--orange);text-shadow:0 4px 0 rgba(0,0,0,.35),0 0 44px rgba(255,106,0,.75)}
+.letter::after{content:attr(data-l);position:absolute;inset:0;color:transparent;
+  background:linear-gradient(115deg,transparent 32%,rgba(255,255,255,.95) 50%,transparent 68%);
+  background-size:260% 100%;-webkit-background-clip:text;background-clip:text;
+  animation:shineSweep 2.8s ease-in-out infinite}
+@keyframes shineSweep{0%{background-position:120% 0}55%,100%{background-position:-120% 0}}
+.play .letter.d{animation:flyLeft 1.05s cubic-bezier(.16,1.35,.3,1) both, floaty 3.2s ease-in-out 1.15s infinite alternate}
+.play .letter.m{animation:flyTop 1.05s cubic-bezier(.16,1.35,.3,1) .28s both, floaty 3.2s ease-in-out 1.45s infinite alternate}
+.play .letter.s{animation:flyRight 1.05s cubic-bezier(.16,1.35,.3,1) .56s both, floaty 3.2s ease-in-out 1.75s infinite alternate}
+@keyframes flyLeft{0%{transform:translateX(-62vw) rotateY(72deg) scale(.7);opacity:0;filter:blur(6px)}
+  70%{opacity:1;filter:blur(0)}100%{transform:translateX(0) rotateY(0) scale(1);opacity:1}}
+@keyframes flyTop{0%{transform:translateY(-58vh) rotateX(72deg) scale(.7);opacity:0;filter:blur(6px)}
+  70%{opacity:1;filter:blur(0)}100%{transform:translateY(0) rotateX(0) scale(1);opacity:1}}
+@keyframes flyRight{0%{transform:translateX(62vw) rotateY(-72deg) scale(.7);opacity:0;filter:blur(6px)}
+  70%{opacity:1;filter:blur(0)}100%{transform:translateX(0) rotateY(0) scale(1);opacity:1}}
+@keyframes floaty{from{transform:translateY(0) rotateY(-7deg) scale(1)}
+  to{transform:translateY(-16px) rotateY(7deg) scale(1.045)}}
+.shock{position:absolute;left:50%;top:44%;width:120px;height:120px;border-radius:50%;
+  border:3px solid rgba(255,176,0,.85);transform:translate(-50%,-50%) scale(.4);opacity:0;pointer-events:none}
+.play .shock{animation:shockwave 2.4s ease-out 1.35s infinite}
+@keyframes shockwave{0%{transform:translate(-50%,-50%) scale(.4);opacity:.9}
+  70%,100%{transform:translate(-50%,-50%) scale(4.6);opacity:0}}
+.open-tag{position:relative;z-index:2;margin-top:1.1rem;font-family:"Space Grotesk",sans-serif;
+  font-size:clamp(14px,3.4vw,22px);letter-spacing:.28em;text-transform:uppercase;color:var(--gold)}
+.open-sub{position:relative;z-index:2;margin-top:.45rem;color:var(--muted);font-size:clamp(13px,3vw,16px);padding:0 1rem}
+#skipBtn{position:absolute;right:18px;bottom:22px;z-index:3;border:1px solid var(--line);
+  background:rgba(0,0,0,.55);color:#fff;border-radius:999px;padding:.65rem 1.3rem;font-weight:700}
+#skipBtn:hover{border-color:var(--orange);color:var(--gold)}
+
+/* ---------- app shell ---------- */
+.wrap{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:18px clamp(14px,3vw,34px) 70px}
+header.top{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;padding:10px 0 18px}
+.brand{display:flex;align-items:center;gap:14px;min-width:0}
+.brand-dms{font-size:44px;font-weight:900;line-height:1;display:flex}
+.brand-dms span{display:inline-block;animation:floaty 3.4s ease-in-out infinite alternate}
+.brand-dms .m{color:var(--orange);animation-delay:.35s}
+.brand-dms .s{animation-delay:.7s}
+.brand h1{margin:0;font-size:clamp(19px,3vw,27px)}
+.brand p{margin:2px 0 0;color:var(--muted);font-size:13px}
+nav.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tab{border:1px solid var(--line);background:rgba(17,16,14,.82);color:#fff;border-radius:999px;
+  padding:.62rem 1.05rem;font-weight:700}
+.tab.active{background:linear-gradient(135deg,var(--orange),var(--gold));color:#140b00;border-color:transparent}
+.hero{border:1px solid var(--line);border-radius:24px;padding:clamp(18px,4vw,34px);
+  background:linear-gradient(135deg,rgba(255,106,0,.16),rgba(17,16,14,.92) 45%,rgba(255,176,0,.10));
+  box-shadow:var(--shadow);position:relative;overflow:hidden}
+.hero h2{margin:0 0 8px;font-size:clamp(24px,4.6vw,42px);line-height:1.12}
+.hero h2 em{font-style:normal;color:var(--orange)}
+.hero p{margin:0;color:var(--muted);max-width:680px;line-height:1.55}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0}
+.stat{border:1px solid var(--line);border-radius:var(--radius);padding:18px;
+  background:linear-gradient(160deg,var(--panel2),var(--panel));box-shadow:var(--shadow)}
+.stat small{color:var(--muted);text-transform:uppercase;letter-spacing:.12em;font-size:11px;font-weight:700}
+.stat strong{display:block;font-size:clamp(22px,3.4vw,32px);margin-top:7px}
+.stat .gold{color:var(--gold)} .stat .orange{color:var(--orange)} .stat .green{color:var(--green)}
+.card{border:1px solid var(--line);border-radius:22px;padding:clamp(16px,3vw,28px);
+  background:rgba(17,16,14,.92);box-shadow:var(--shadow);margin:18px 0}
+.card h3{margin:0 0 6px;font-size:21px}
+.card .hint{color:var(--muted);margin:0 0 18px;line-height:1.5;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px}
+input,select,textarea{width:100%;border:1px solid rgba(255,255,255,.16);border-radius:12px;
+  background:#0b0a09;color:#fff;padding:.78rem .9rem;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(255,176,0,.18)}
+textarea{min-height:74px;resize:vertical}
+.item-row{display:grid;grid-template-columns:2.2fr .8fr 1fr 1fr auto;gap:10px;align-items:end;margin-bottom:10px}
+.line-total{padding:.78rem .2rem;font-weight:800;color:var(--gold);white-space:nowrap}
+.btn{border:0;border-radius:999px;padding:.78rem 1.35rem;font-weight:800;
+  background:linear-gradient(135deg,var(--orange),var(--gold));color:#160c00}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:transparent;color:#fff;border:1px solid var(--line)}
+.btn.danger{background:transparent;color:var(--red);border:1px solid rgba(255,90,90,.5)}
+.btn.small{padding:.5rem .95rem;min-height:40px;font-size:14px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.totals{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+.total-box{border:1px dashed rgba(255,176,0,.4);border-radius:14px;padding:13px;background:rgba(255,176,0,.05)}
+.total-box small{color:var(--muted);display:block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+.total-box strong{font-size:20px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.toolbar input{flex:2 1 220px}.toolbar select{flex:1 1 160px}
+.bill{border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;margin-bottom:12px;
+  background:linear-gradient(160deg,rgba(255,255,255,.035),rgba(255,255,255,.01))}
+.bill-head{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:flex-start}
+.bill-head b{font-size:17px}.bill-head small{color:var(--muted);display:block;margin-top:2px}
+.badge{border-radius:999px;padding:.32rem .8rem;font-size:12px;font-weight:800;letter-spacing:.04em}
+.badge.paid{background:rgba(53,208,127,.16);color:var(--green);border:1px solid rgba(53,208,127,.5)}
+.badge.pending{background:rgba(255,106,0,.16);color:#ffb37a;border:1px solid rgba(255,106,0,.55)}
+.bill-nums{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0;color:var(--muted);font-size:14px}
+.bill-nums b{color:#fff}
+.empty{text-align:center;color:var(--muted);padding:34px 12px;border:1px dashed rgba(255,255,255,.18);border-radius:16px;line-height:1.6}
+.notice{border:1px solid rgba(255,176,0,.45);background:rgba(255,176,0,.08);border-radius:14px;
+  padding:13px 16px;color:#ffe2a8;line-height:1.55;font-size:14px;margin:14px 0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,90px);z-index:80;
+  background:#1c1913;color:#fff;border:1px solid var(--gold);border-radius:999px;
+  padding:.8rem 1.4rem;font-weight:700;box-shadow:var(--shadow);transition:transform .35s ease;
+  max-width:92vw;text-align:center}
+.toast.show{transform:translate(-50%,0)}
+.modal{position:fixed;inset:0;z-index:60;display:none;align-items:flex-start;justify-content:center;
+  overflow-y:auto;background:rgba(0,0,0,.78);padding:18px 12px}
+.modal.open{display:flex}
+.modal-box{width:min(760px,100%);border:1px solid var(--line);border-radius:22px;
+  background:#12100d;padding:clamp(16px,3vw,28px);box-shadow:var(--shadow);margin:auto 0}
+.invoice{background:#fff;color:#161310;border-radius:16px;padding:clamp(18px,4vw,34px);overflow:hidden}
+.invoice .inv-top{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  border-bottom:4px solid var(--orange);padding-bottom:16px}
+.invoice .inv-dms{font-size:42px;font-weight:900;line-height:1}
+.invoice .inv-dms .m{color:var(--orange)}
+.invoice small{color:#6b6255}
+.invoice table{width:100%;border-collapse:collapse;margin:18px 0;font-size:14px}
+.invoice th{text-align:left;background:#14110c;color:#fff;padding:10px}
+.invoice td{padding:10px;border-bottom:1px solid #e8e0d2}
+.invoice .right{text-align:right}
+.inv-sums{margin-left:auto;width:min(320px,100%);font-size:15px}
+.inv-sums div{display:flex;justify-content:space-between;padding:6px 0}
+.inv-sums .grand{font-size:19px;font-weight:900;border-top:2px solid #161310;margin-top:6px;padding-top:10px}
+footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px;line-height:1.6}
+.view{display:none}.view.active{display:block}
+.file-label{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);
+  border-radius:999px;padding:.78rem 1.35rem;font-weight:800;cursor:pointer;min-height:48px;color:#fff;margin:0}
+.file-label input{display:none}
+
+/* ---------- tablet ---------- */
+@media (max-width:1024px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .totals{grid-template-columns:repeat(2,1fr)}
+  .grid3{grid-template-columns:repeat(2,1fr)}
+  .item-row{grid-template-columns:2fr .7fr 1fr auto}
+  .item-row .line-total{display:none}
+}
+/* ---------- mobile ---------- */
+@media (max-width:640px){
+  .wrap{padding:12px 12px 56px}
+  header.top{flex-direction:column;align-items:flex-start}
+  nav.tabs{width:100%}
+  .tab{flex:1 1 42%;padding:.7rem .5rem}
+  .stats{grid-template-columns:1fr 1fr;gap:10px}
+  .stat{padding:14px}
+  .grid,.grid3{grid-template-columns:1fr}
+  .item-row{grid-template-columns:1fr 1fr;gap:8px}
+  .item-row .service-cell{grid-column:1/-1}
+  .totals{grid-template-columns:1fr 1fr}
+  .actions .btn,.actions .file-label{flex:1 1 100%}
+  .bill .actions .btn{flex:1 1 42%}
+  .chip{font-size:11px;padding:.3rem .6rem}
+  .brand-dms{font-size:36px}
+  .invoice table{font-size:13px}
+  .invoice th,.invoice td{padding:7px 5px}
+}
+@media (prefers-reduced-motion:reduce){
+  .chip,.letter,.letter::after,.beam,.beam::after,.ring,.spark,.shock,.diamond,.brand-dms span{animation:none!important}
+}
+</style>
+</head>
+<body>
+
+<!-- Opening -->
+<section id="opening" aria-label="DMS opening">
+  <div class="scatter" id="openScatter" aria-hidden="true"></div>
+  <div class="cross" aria-hidden="true">
+    <div class="beam b1"></div><div class="beam b2"></div>
+    <span class="diamond" style="left:6%;top:8%"></span>
+    <span class="diamond" style="right:6%;top:8%;animation-delay:.4s"></span>
+    <span class="diamond" style="left:6%;bottom:8%;animation-delay:.8s"></span>
+    <span class="diamond" style="right:6%;bottom:8%;animation-delay:1.2s"></span>
+  </div>
+  <div class="ring" aria-hidden="true"></div>
+  <div class="shock" aria-hidden="true"></div>
+  <div id="sparks" aria-hidden="true"></div>
+  <div class="dms-letters" aria-label="DMS">
+    <span class="letter d" data-l="D">D</span><span class="letter m" data-l="M">M</span><span class="letter s" data-l="S">S</span>
+  </div>
+  <div class="open-tag">Digital Marketing Service &amp; Academy</div>
+  <div class="open-sub">Billing &bull; Invoices &bull; Payments &bull; Excel Backup</div>
+  <button id="skipBtn" type="button">Skip &rarr;</button>
+</section>
+
+<div class="scatter" id="bgScatter" aria-hidden="true"></div>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="brand-dms" aria-hidden="true"><span>D</span><span class="m">M</span><span class="s">S</span></div>
+      <div>
+        <h1>DMS Billing</h1>
+        <p>Digital Marketing Service &amp; Academy</p>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Main">
+      <button class="tab active" data-view="dashboard" type="button">Dashboard</button>
+      <button class="tab" data-view="newbill" type="button">New Bill</button>
+      <button class="tab" data-view="history" type="button">Bill History</button>
+      <button class="tab" data-view="excel" type="button">Excel Backup</button>
+      <button class="tab" id="replayBtn" type="button">Replay DMS</button>
+    </nav>
+  </header>
+
+  <!-- Dashboard -->
+  <main id="view-dashboard" class="view active">
+    <section class="hero">
+      <h2>Welcome to <em>DMS</em> Billing</h2>
+      <p>Create customer bills, collect full or partial payments, send the bill PDF to the customer, and keep an Excel backup of every bill and payment.</p>
+      <div class="actions">
+        <button class="btn" type="button" data-goto="newbill">+ Create New Bill</button>
+        <button class="btn ghost" type="button" data-goto="history">View Bill History</button>
+      </div>
+    </section>
+    <section class="stats" aria-label="Summary">
+      <div class="stat"><small>Today Income</small><strong class="green" id="statToday">₹0</strong></div>
+      <div class="stat"><small>This Month Income</small><strong class="gold" id="statMonth">₹0</strong></div>
+      <div class="stat"><small>Pending Balance</small><strong class="orange" id="statPending">₹0</strong></div>
+      <div class="stat"><small>Total Bills</small><strong id="statBills">0</strong></div>
+    </section>
+    <section class="card">
+      <h3>Recent Bills</h3>
+      <p class="hint">Your latest bills. Open Bill History to search, collect balance, or send a PDF.</p>
+      <div id="recentBills"></div>
+    </section>
+  </main>
+
+  <!-- New / Edit Bill -->
+  <main id="view-newbill" class="view">
+    <section class="card">
+      <h3 id="billFormTitle">Create Bill</h3>
+      <p class="hint">Type the service and amount for this customer. No fixed prices — every amount is entered by you.</p>
+      <form id="billForm">
+        <div class="grid">
+          <div><label for="fCustomer">Customer Name *</label><input id="fCustomer" required placeholder="e.g. SMH Computers Center"></div>
+          <div><label for="fPhone">Customer Phone (WhatsApp)</label><input id="fPhone" inputmode="tel" placeholder="e.g. 98765 43210"></div>
+          <div><label for="fDate">Bill Date</label><input id="fDate" type="date"></div>
+          <div><label for="fDiscount">Discount (₹)</label><input id="fDiscount" type="number" min="0" step="0.01" value="0"></div>
+        </div>
+        <h3 style="margin-top:22px">Services</h3>
+        <p class="hint">Add one row per service. Amount is the price for one quantity.</p>
+        <div id="itemRows"></div>
+        <datalist id="serviceList">
+          <option value="Website Design"></option><option value="Domain &amp; Hosting"></option>
+          <option value="Logo Design"></option><option value="Poster Design"></option>
+          <option value="Reel Editing"></option><option value="Meta Ads"></option>
+          <option value="Google Business Profile"></option><option value="Digital Marketing"></option>
+          <option value="Online Invitation Website"></option><option value="Branding"></option>
+          <option value="SEO"></option><option value="Social Media Marketing"></option>
+          <option value="Instagram Promotion"></option><option value="Facebook Promotion"></option>
+          <option value="YouTube Promotion"></option>
+        </datalist>
+        <button class="btn ghost small" type="button" id="addItemBtn">+ Add Service</button>
+
+        <div id="initialPaymentBox">
+          <h3 style="margin-top:22px">Payment Received Now</h3>
+          <p class="hint">Leave 0 if the customer will pay later. A part payment keeps the exact balance pending.</p>
+          <div class="grid3">
+            <div><label for="fPaid">Amount Paid (₹)</label><input id="fPaid" type="number" min="0" step="0.01" value="0"></div>
+            <div><label for="fMode">Payment Mode</label>
+              <select id="fMode"><option>Cash</option><option>UPI</option><option>Card</option><option>Bank</option></select></div>
+            <div><label for="fPayDate">Payment Date</label><input id="fPayDate" type="date"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px"><label for="fNotes">Notes</label>
+          <textarea id="fNotes" placeholder="Any note for this bill (optional)"></textarea></div>
+
+        <div class="totals" aria-live="polite">
+          <div class="total-box"><small>Subtotal</small><strong id="tSubtotal">₹0</strong></div>
+          <div class="total-box"><small>Total</small><strong id="tTotal">₹0</strong></div>
+          <div class="total-box"><small>Paid</small><strong id="tPaid">₹0</strong></div>
+          <div class="total-box"><small>Balance</small><strong id="tBalance">₹0</strong></div>
+        </div>
+
+        <div class="actions">
+          <button class="btn" type="submit" id="saveBillBtn">Save Bill</button>
+          <button class="btn ghost" type="button" id="cancelEditBtn" style="display:none">Cancel Edit</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <!-- History -->
+  <main id="view-history" class="view">
+    <section class="card">
+      <h3>Bill History</h3>
+      <p class="hint">Search by customer, phone, bill number or service. Collect pending balance any time.</p>
+      <div class="toolbar">
+        <input id="searchBox" type="search" placeholder="Search customer / phone / bill no / service">
+        <select id="filterBox" aria-label="Filter bills">
+          <option value="all">All Bills</option>
+          <option value="paid">Fully Paid</option>
+          <option value="pending">Pending Balance</option>
+        </select>
+      </div>
+      <div id="billList"></div>
+    </section>
+  </main>
+
+  <!-- Excel -->
+  <main id="view-excel" class="view">
+    <section class="card">
+      <h3>Excel Backend — Backup &amp; Restore</h3>
+      <p class="hint">Download all bills, service items and payments as one Excel file (.xlsx) with three sheets: <b>Bills</b>, <b>Items</b> and <b>Payments</b>. Restore brings the data back from that file.</p>
+      <div class="notice">Bills are saved in this browser on this device (localStorage). They do not sync between phone and laptop automatically — use the Excel backup to move or restore your data safely.</div>
+      <div class="actions">
+        <button class="btn" type="button" id="exportExcelBtn">Download Excel Backup</button>
+        <label class="file-label">Import / Restore from Excel
+          <input id="importExcelInput" type="file" accept=".xlsx,.xls">
+        </label>
+      </div>
+      <p class="hint" style="margin-top:16px">Restoring replaces the bills currently in this browser with the bills in the Excel file. Download a backup first if you are not sure.</p>
+      <div id="excelStatus" class="notice" style="display:none"></div>
+    </section>
+  </main>
+
+  <footer>DMS — Digital Marketing Service &amp; Academy<br>Data is stored on this device. Keep regular Excel backups.</footer>
+</div>
+
+<!-- Invoice modal -->
+<div class="modal" id="invoiceModal" role="dialog" aria-modal="true" aria-label="Invoice">
+  <div class="modal-box">
+    <div id="invoiceBox"></div>
+    <div class="actions">
+      <button class="btn" type="button" id="downloadPdfBtn">Download PDF</button>
+      <button class="btn" type="button" id="sendPdfBtn">Send PDF to Customer</button>
+      <button class="btn ghost" type="button" id="closeInvoiceBtn">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Collect modal -->
+<div class="modal" id="collectModal" role="dialog" aria-modal="true" aria-label="Collect payment">
+  <div class="modal-box">
+    <h3 style="margin-top:0">Collect Payment</h3>
+    <p class="hint" id="collectInfo" style="color:var(--muted)"></p>
+    <form id="collectForm">
+      <div class="grid3">
+        <div><label for="cAmount">Amount (₹) *</label><input id="cAmount" type="number" min="0.01" step="0.01" required></div>
+        <div><label for="cMode">Payment Mode</label>
+          <select id="cMode"><option>Cash</option><option>UPI</option><option>Card</option><option>Bank</option></select></div>
+        <div><label for="cDate">Date</label><input id="cDate" type="date"></div>
+      </div>
+      <div class="actions">
+        <button class="btn" type="submit">Save Payment</button>
+        <button class="btn ghost" type="button" id="closeCollectBtn">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ================= pure helpers (also unit-tested in Node) ================= */
+function round2(n){ return Math.round((Number(n)||0)*100)/100; }
+function billTotals(items, discount){
+  var subtotal = round2((items||[]).reduce(function(s,it){
+    return s + (Number(it.qty)||0)*(Number(it.amount)||0);
+  },0));
+  var disc = Math.min(round2(discount), subtotal);
+  if(disc < 0) disc = 0;
+  return { subtotal:subtotal, discount:disc, total:round2(subtotal-disc) };
+}
+function billPaid(bill){
+  return round2((bill.payments||[]).reduce(function(s,p){ return s+(Number(p.amount)||0); },0));
+}
+function billBalance(bill){
+  var t = billTotals(bill.items, bill.discount).total;
+  return round2(Math.max(0, t - billPaid(bill)));
+}
+function billStatus(bill){ return billBalance(bill) <= 0 ? "paid" : "pending"; }
+function todayStr(d){
+  d = d || new Date();
+  var m = String(d.getMonth()+1).padStart(2,"0"), day = String(d.getDate()).padStart(2,"0");
+  return d.getFullYear()+"-"+m+"-"+day;
+}
+function normalizePhone(phone){
+  var digits = String(phone||"").replace(/\D/g,"");
+  if(digits.length === 10) digits = "91"+digits;
+  return digits;
+}
+if(typeof module !== "undefined" && module.exports){
+  module.exports = { round2:round2, billTotals:billTotals, billPaid:billPaid,
+    billBalance:billBalance, billStatus:billStatus, todayStr:todayStr, normalizePhone:normalizePhone };
+}
+
+/* ================= app ================= */
+if(typeof document !== "undefined"){
+(function(){
+var STORAGE_KEY = "dms-billing-bills-v1";
+var bills = loadBills();
+var editingId = null, invoiceId = null, collectId = null, openingTimer = null;
+
+var SCATTER = [
+  ["Website Design",4,10,15,-6,1,0],["Instagram",78,8,16,5,1,0],
+  ["Domain & Hosting",7,72,14,4,0,0],["YouTube",80,70,16,-5,1,0],
+  ["Facebook",16,26,14,-8,0,1],["WhatsApp",70,28,15,7,1,0],
+  ["Logo Design",26,84,13,6,0,1],["Reel Editing",62,86,14,-6,0,0],
+  ["Meta Ads",38,6,13,-4,1,1],["SEO",56,12,13,8,0,1],
+  ["Poster Design",3,44,13,7,0,1],["LinkedIn",86,44,14,-7,0,0],
+  ["Threads",22,58,13,-5,0,1],["Pinterest",74,56,13,6,0,1],
+  ["Blogger",42,90,13,-7,0,1],["Fiverr",56,64,13,5,1,1],
+  ["Branding",30,18,13,9,0,1],["Google Business Profile",60,40,13,-9,0,1]
+];
+function renderScatter(el, faintAll){
+  if(!el) return;
+  el.innerHTML = SCATTER.map(function(s,i){
+    var style = "left:"+s[1]+"%;top:"+s[2]+"%;font-size:"+s[3]+"px;"+
+      "--rot:"+s[4]+"deg;--dx:"+((i%5-2)*14)+"px;--dy:"+(-14-(i%4)*9)+"px;"+
+      "--dur:"+(7+(i%6)*1.6)+"s;animation-delay:"+(-i*0.7)+"s";
+    var cls = "chip"+(s[5]?" hot":"")+((s[6]||faintAll)?" faint":"");
+    return '<span class="'+cls+'" style="'+style+'">'+s[0]+"</span>";
+  }).join("");
+}
+function renderSparks(){
+  var box = document.getElementById("sparks"), html = "";
+  for(var i=0;i<26;i++){
+    var left = 18+Math.random()*64, top = 22+Math.random()*52;
+    html += '<span class="spark" style="left:'+left+"%;top:"+top+"%;--sx:"+
+      (Math.random()*260-130)+"px;--sy:"+(-60-Math.random()*170)+"px;--dur:"+
+      (2.2+Math.random()*2.4)+"s;animation-delay:"+(Math.random()*2.6)+'s"></span>';
+  }
+  box.innerHTML = html;
+}
+
+/* ---------- opening ---------- */
+function playOpening(){
+  var o = document.getElementById("opening");
+  o.classList.remove("hide","play");
+  void o.offsetWidth; /* restart CSS animations */
+  o.classList.add("play");
+  clearTimeout(openingTimer);
+  openingTimer = setTimeout(hideOpening, 6500);
+}
+function hideOpening(){
+  clearTimeout(openingTimer);
+  document.getElementById("opening").classList.add("hide");
+}
+
+/* ---------- storage ---------- */
+function loadBills(){
+  try{
+    var raw = localStorage.getItem(STORAGE_KEY);
+    var parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  }catch(e){ return []; }
+}
+function saveBills(){
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(bills)); }
+  catch(e){ toast("Could not save on this device. Download an Excel backup."); }
+}
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+function nextBillNumber(){
+  var max = 0;
+  bills.forEach(function(b){
+    var m = String(b.number||"").match(/(\d+)\s*$/);
+    if(m) max = Math.max(max, parseInt(m[1],10));
+  });
+  return "DMS-"+String(max+1).padStart(4,"0");
+}
+
+/* ---------- formatting ---------- */
+function money(n){
+  return "₹"+(Number(n)||0).toLocaleString("en-IN",{maximumFractionDigits:2});
+}
+function esc(s){
+  return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+var toastTimer = null;
+function toast(msg){
+  var t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 3400);
+}
+function findBill(id){ return bills.filter(function(b){ return b.id===id; })[0] || null; }
+
+/* ---------- views ---------- */
+function showView(name){
+  document.querySelectorAll(".view").forEach(function(v){ v.classList.remove("active"); });
+  var el = document.getElementById("view-"+name);
+  if(el) el.classList.add("active");
+  document.querySelectorAll(".tab[data-view]").forEach(function(t){
+    t.classList.toggle("active", t.getAttribute("data-view")===name);
+  });
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+
+/* ---------- rendering ---------- */
+function billCard(b){
+  var totals = billTotals(b.items,b.discount), paid = billPaid(b), bal = billBalance(b);
+  var services = (b.items||[]).map(function(i){ return i.service; }).filter(Boolean).join(", ");
+  return '<article class="bill">'+
+    '<div class="bill-head"><div><b>'+esc(b.customer)+'</b>'+
+    '<small>'+esc(b.number)+" &bull; "+esc(b.date)+(b.phone?" &bull; "+esc(b.phone):"")+'</small>'+
+    '<small>'+esc(services)+'</small></div>'+
+    '<span class="badge '+(bal<=0?"paid":"pending")+'">'+(bal<=0?"Fully Paid":"Pending "+money(bal))+"</span></div>"+
+    '<div class="bill-nums"><span>Total <b>'+money(totals.total)+'</b></span>'+
+    '<span>Paid <b>'+money(paid)+'</b></span><span>Balance <b>'+money(bal)+"</b></span></div>"+
+    '<div class="actions" style="margin-top:6px">'+
+    '<button class="btn small" type="button" data-action="invoice" data-id="'+b.id+'">Invoice / PDF</button>'+
+    (bal>0 ? '<button class="btn small" type="button" data-action="collect" data-id="'+b.id+'">Collect Balance</button>' : "")+
+    '<button class="btn ghost small" type="button" data-action="edit" data-id="'+b.id+'">Edit</button>'+
+    '<button class="btn danger small" type="button" data-action="delete" data-id="'+b.id+'">Delete</button>'+
+    "</div></article>";
+}
+function renderAll(){
+  var today = todayStr(), month = today.slice(0,7);
+  var todayIncome = 0, monthIncome = 0, pending = 0;
+  bills.forEach(function(b){
+    pending += billBalance(b);
+    (b.payments||[]).forEach(function(p){
+      if(p.date===today) todayIncome += Number(p.amount)||0;
+      if(String(p.date||"").slice(0,7)===month) monthIncome += Number(p.amount)||0;
+    });
+  });
+  document.getElementById("statToday").textContent = money(round2(todayIncome));
+  document.getElementById("statMonth").textContent = money(round2(monthIncome));
+  document.getElementById("statPending").textContent = money(round2(pending));
+  document.getElementById("statBills").textContent = bills.length;
+
+  var sorted = bills.slice().sort(function(a,b){
+    return String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id));
+  });
+  document.getElementById("recentBills").innerHTML = sorted.length
+    ? sorted.slice(0,5).map(billCard).join("")
+    : '<div class="empty">No bills yet.<br>Tap <b>Create New Bill</b> to make your first DMS bill.</div>';
+
+  var q = document.getElementById("searchBox").value.trim().toLowerCase();
+  var filter = document.getElementById("filterBox").value;
+  var list = sorted.filter(function(b){
+    if(filter!=="all" && billStatus(b)!==filter) return false;
+    if(!q) return true;
+    var hay = [b.customer,b.phone,b.number,(b.items||[]).map(function(i){return i.service;}).join(" ")]
+      .join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
+  });
+  document.getElementById("billList").innerHTML = list.length
+    ? list.map(billCard).join("")
+    : '<div class="empty">No bills match this search.</div>';
+}
+
+/* ---------- bill form ---------- */
+function itemRow(item){
+  item = item || {service:"",qty:1,amount:""};
+  var row = document.createElement("div");
+  row.className = "item-row";
+  row.innerHTML =
+    '<div class="service-cell"><label>Service</label>'+
+    '<input class="i-service" list="serviceList" placeholder="e.g. Website Design" value="'+esc(item.service)+'"></div>'+
+    '<div><label>Qty</label><input class="i-qty" type="number" min="1" step="1" value="'+esc(item.qty||1)+'"></div>'+
+    '<div><label>Amount (₹)</label><input class="i-amount" type="number" min="0" step="0.01" placeholder="0" value="'+esc(item.amount)+'"></div>'+
+    '<div class="line-total">₹0</div>'+
+    '<button class="btn danger small" type="button" aria-label="Remove service">Remove</button>';
+  row.querySelector("button").addEventListener("click",function(){
+    row.remove(); refreshFormTotals();
+  });
+  row.querySelectorAll("input").forEach(function(inp){
+    inp.addEventListener("input",refreshFormTotals);
+  });
+  return row;
+}
+function readItems(){
+  var items = [];
+  document.querySelectorAll("#itemRows .item-row").forEach(function(row){
+    items.push({
+      service: row.querySelector(".i-service").value.trim(),
+      qty: Math.max(1, parseInt(row.querySelector(".i-qty").value,10)||1),
+      amount: round2(row.querySelector(".i-amount").value)
+    });
+  });
+  return items;
+}
+function refreshFormTotals(){
+  var items = readItems();
+  document.querySelectorAll("#itemRows .item-row").forEach(function(row,i){
+    var lt = row.querySelector(".line-total");
+    if(lt) lt.textContent = money(items[i].qty*items[i].amount);
+  });
+  var totals = billTotals(items, document.getElementById("fDiscount").value);
+  var paid;
+  if(editingId){
+    var existing = findBill(editingId);
+    paid = existing ? billPaid(existing) : 0;
+  }else{
+    paid = round2(document.getElementById("fPaid").value);
+  }
+  document.getElementById("tSubtotal").textContent = money(totals.subtotal);
+  document.getElementById("tTotal").textContent = money(totals.total);
+  document.getElementById("tPaid").textContent = money(paid);
+  document.getElementById("tBalance").textContent = money(Math.max(0,totals.total-paid));
+}
+function resetForm(){
+  editingId = null;
+  document.getElementById("billForm").reset();
+  document.getElementById("billFormTitle").textContent = "Create Bill";
+  document.getElementById("saveBillBtn").textContent = "Save Bill";
+  document.getElementById("cancelEditBtn").style.display = "none";
+  document.getElementById("initialPaymentBox").style.display = "";
+  document.getElementById("fDate").value = todayStr();
+  document.getElementById("fPayDate").value = todayStr();
+  document.getElementById("fDiscount").value = 0;
+  document.getElementById("fPaid").value = 0;
+  var rows = document.getElementById("itemRows");
+  rows.innerHTML = ""; rows.appendChild(itemRow());
+  refreshFormTotals();
+}
+function startEdit(b){
+  editingId = b.id;
+  document.getElementById("billFormTitle").textContent = "Edit Bill "+b.number;
+  document.getElementById("saveBillBtn").textContent = "Save Changes";
+  document.getElementById("cancelEditBtn").style.display = "";
+  document.getElementById("initialPaymentBox").style.display = "none";
+  document.getElementById("fCustomer").value = b.customer||"";
+  document.getElementById("fPhone").value = b.phone||"";
+  document.getElementById("fDate").value = b.date||todayStr();
+  document.getElementById("fDiscount").value = b.discount||0;
+  document.getElementById("fNotes").value = b.notes||"";
+  var rows = document.getElementById("itemRows");
+  rows.innerHTML = "";
+  (b.items&&b.items.length?b.items:[null]).forEach(function(it){ rows.appendChild(itemRow(it)); });
+  refreshFormTotals();
+  showView("newbill");
+}
+function submitBill(ev){
+  ev.preventDefault();
+  var customer = document.getElementById("fCustomer").value.trim();
+  var items = readItems().filter(function(i){ return i.service || i.amount>0; });
+  if(!customer){ toast("Enter the customer name."); return; }
+  if(!items.length || items.some(function(i){ return !i.service; })){
+    toast("Add at least one service with a name."); return;
+  }
+  var discount = round2(document.getElementById("fDiscount").value);
+  var totals = billTotals(items,discount);
+  if(totals.total<=0){ toast("Bill total must be more than ₹0."); return; }
+
+  if(editingId){
+    var b = findBill(editingId);
+    if(!b){ toast("Bill not found."); resetForm(); return; }
+    if(totals.total < billPaid(b)){
+      toast("Total cannot be less than the amount already paid ("+money(billPaid(b))+")."); return;
+    }
+    b.customer = customer;
+    b.phone = document.getElementById("fPhone").value.trim();
+    b.date = document.getElementById("fDate").value || todayStr();
+    b.items = items; b.discount = totals.discount;
+    b.notes = document.getElementById("fNotes").value.trim();
+    saveBills(); renderAll(); resetForm(); showView("history");
+    toast("Bill updated.");
+    return;
+  }
+  var paid = round2(document.getElementById("fPaid").value);
+  if(paid<0 || paid>totals.total){
+    toast("Amount paid cannot be more than the bill total "+money(totals.total)+"."); return;
+  }
+  var bill = {
+    id: uid(), number: nextBillNumber(), customer: customer,
+    phone: document.getElementById("fPhone").value.trim(),
+    date: document.getElementById("fDate").value || todayStr(),
+    items: items, discount: totals.discount,
+    notes: document.getElementById("fNotes").value.trim(),
+    payments: paid>0 ? [{
+      id: uid(), date: document.getElementById("fPayDate").value || todayStr(),
+      amount: paid, mode: document.getElementById("fMode").value
+    }] : []
+  };
+  bills.push(bill);
+  saveBills(); renderAll(); resetForm(); showView("history");
+  toast("Bill "+bill.number+" saved. Balance "+money(billBalance(bill))+".");
+  openInvoice(bill.id);
+}
+
+/* ---------- collect / delete ---------- */
+function openCollect(id){
+  var b = findBill(id); if(!b) return;
+  collectId = id;
+  document.getElementById("collectInfo").textContent =
+    b.number+" • "+b.customer+" • Balance pending: "+money(billBalance(b));
+  document.getElementById("cAmount").value = billBalance(b);
+  document.getElementById("cAmount").max = billBalance(b);
+  document.getElementById("cDate").value = todayStr();
+  document.getElementById("collectModal").classList.add("open");
+}
+function submitCollect(ev){
+  ev.preventDefault();
+  var b = findBill(collectId); if(!b) return;
+  var amount = round2(document.getElementById("cAmount").value);
+  var bal = billBalance(b);
+  if(amount<=0){ toast("Enter an amount more than ₹0."); return; }
+  if(amount>bal){ toast("Amount is more than the pending balance "+money(bal)+"."); return; }
+  b.payments.push({ id:uid(), amount:amount,
+    mode:document.getElementById("cMode").value,
+    date:document.getElementById("cDate").value || todayStr() });
+  saveBills(); renderAll();
+  document.getElementById("collectModal").classList.remove("open");
+  toast(billBalance(b)<=0 ? "Fully paid. Thank you!" :
+    "Payment saved. Balance "+money(billBalance(b))+" pending.");
+}
+
+/* ---------- invoice & PDF ---------- */
+function invoiceHtml(b){
+  var totals = billTotals(b.items,b.discount), paid = billPaid(b), bal = billBalance(b);
+  var rows = (b.items||[]).map(function(i){
+    return "<tr><td>"+esc(i.service)+'</td><td class="right">'+esc(i.qty)+
+      '</td><td class="right">'+money(i.amount)+'</td><td class="right">'+
+      money(i.qty*i.amount)+"</td></tr>";
+  }).join("");
+  var pays = (b.payments||[]).map(function(p){
+    return "<div><span>Paid • "+esc(p.date)+" • "+esc(p.mode)+"</span><span>"+money(p.amount)+"</span></div>";
+  }).join("");
+  return '<div class="invoice">'+
+    '<div class="inv-top"><div><div class="inv-dms">D<span class="m">M</span>S</div>'+
+    "<small>Digital Marketing Service &amp; Academy</small></div>"+
+    '<div style="text-align:right"><b>INVOICE</b><br><small>'+esc(b.number)+
+    "<br>Date: "+esc(b.date)+"</small></div></div>"+
+    '<p style="margin:16px 0 4px"><small>Billed to</small><br><b>'+esc(b.customer)+"</b>"+
+    (b.phone?"<br><small>"+esc(b.phone)+"</small>":"")+"</p>"+
+    "<table><thead><tr><th>Service</th><th class='right'>Qty</th><th class='right'>Amount</th><th class='right'>Line Total</th></tr></thead>"+
+    "<tbody>"+rows+"</tbody></table>"+
+    '<div class="inv-sums"><div><span>Subtotal</span><span>'+money(totals.subtotal)+"</span></div>"+
+    (totals.discount>0?'<div><span>Discount</span><span>- '+money(totals.discount)+"</span></div>":"")+
+    pays+
+    '<div class="grand"><span>Total</span><span>'+money(totals.total)+"</span></div>"+
+    '<div><span>Total Paid</span><span>'+money(paid)+"</span></div>"+
+    '<div><b>Balance</b><b>'+money(bal)+"</b></div></div>"+
+    (b.notes?'<p><small>Notes: '+esc(b.notes)+"</small></p>":"")+
+    '<p style="margin-top:22px"><small>Thank you for choosing DMS.</small></p></div>';
+}
+function openInvoice(id){
+  var b = findBill(id); if(!b) return;
+  invoiceId = id;
+  document.getElementById("invoiceBox").innerHTML = invoiceHtml(b);
+  document.getElementById("invoiceModal").classList.add("open");
+}
+function buildPdfBlob(b){
+  if(!window.jspdf || !window.jspdf.jsPDF){
+    throw new Error("PDF library could not load. Check internet and try again, or use Print from the invoice screen.");
+  }
+  var totals = billTotals(b.items,b.discount), paid = billPaid(b), bal = billBalance(b);
+  var doc = new window.jspdf.jsPDF({unit:"mm",format:"a4"});
+  var W = 210, x = 16, y = 18;
+  /* orange cross design */
+  doc.setDrawColor(255,106,0); doc.setLineWidth(2.2);
+  doc.line(W-52,10,W-14,44); doc.line(W-52,44,W-14,10);
+  doc.setDrawColor(255,176,0); doc.setLineWidth(.7);
+  doc.line(W-52,10,W-14,44); doc.line(W-52,44,W-14,10);
+  doc.setFont("helvetica","bold"); doc.setFontSize(34);
+  doc.setTextColor(10,10,10); doc.text("D",x,y+8);
+  doc.setTextColor(255,106,0); doc.text("M",x+15,y+8);
+  doc.setTextColor(10,10,10); doc.text("S",x+34,y+8);
+  doc.setFontSize(11); doc.setTextColor(90,80,65);
+  doc.text("Digital Marketing Service & Academy",x,y+16);
+  doc.setFontSize(15); doc.setTextColor(10,10,10);
+  doc.text("INVOICE",x,y+30);
+  doc.setFontSize(11);
+  doc.text("Bill No: "+b.number,x,y+37);
+  doc.text("Date: "+b.date,x,y+43);
+  doc.text("Billed to: "+b.customer,x,y+52);
+  if(b.phone) doc.text("Phone: "+b.phone,x,y+58);
+  var ty = y+68;
+  doc.setFillColor(20,17,12); doc.rect(x,ty-6,W-2*x,9,"F");
+  doc.setTextColor(255,255,255); doc.setFontSize(10);
+  doc.text("Service",x+2,ty); doc.text("Qty",118,ty);
+  doc.text("Amount",138,ty); doc.text("Line Total",168,ty);
+  ty += 8; doc.setTextColor(20,20,20);
+  (b.items||[]).forEach(function(i){
+    var lines = doc.splitTextToSize(String(i.service),92);
+    doc.text(lines,x+2,ty);
+    doc.text(String(i.qty),118,ty);
+    doc.text(money(i.amount).replace("₹","Rs. "),138,ty);
+    doc.text(money(i.qty*i.amount).replace("₹","Rs. "),168,ty);
+    ty += Math.max(7,lines.length*5);
+    doc.setDrawColor(232,224,210); doc.setLineWidth(.3); doc.line(x,ty-4,W-x,ty-4);
+  });
+  ty += 4;
+  function sumRow(label,value,bold){
+    doc.setFont("helvetica",bold?"bold":"normal");
+    doc.text(label,128,ty);
+    doc.text(money(value).replace("₹","Rs. "),168,ty);
+    ty += 7;
+  }
+  sumRow("Subtotal",totals.subtotal,false);
+  if(totals.discount>0) sumRow("Discount",-totals.discount,false);
+  (b.payments||[]).forEach(function(p){
+    doc.setFont("helvetica","normal"); doc.setFontSize(9.5);
+    doc.text("Paid "+p.date+" ("+p.mode+")",128,ty);
+    doc.text(money(p.amount).replace("₹","Rs. "),168,ty);
+    ty += 6; doc.setFontSize(11);
+  });
+  doc.setDrawColor(255,106,0); doc.setLineWidth(.8); doc.line(128,ty-4,W-x,ty-4);
+  sumRow("Total",totals.total,true);
+  sumRow("Total Paid",paid,false);
+  sumRow("Balance",bal,true);
+  if(b.notes){
+    ty += 4; doc.setFont("helvetica","normal"); doc.setFontSize(10);
+    doc.text(doc.splitTextToSize("Notes: "+b.notes,W-2*x),x,ty);
+  }
+  doc.setFontSize(10); doc.setTextColor(90,80,65);
+  doc.text("Thank you for choosing DMS.",x,282);
+  return doc.output("blob");
+}
+function pdfFileName(b){ return "DMS-Invoice-"+b.number+".pdf"; }
+function downloadBlob(blob,name){
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(url); },4000);
+}
+function downloadPdf(){
+  var b = findBill(invoiceId); if(!b) return;
+  try{ downloadBlob(buildPdfBlob(b),pdfFileName(b)); toast("PDF downloaded."); }
+  catch(e){ toast(e.message); }
+}
+function sendPdf(){
+  var b = findBill(invoiceId); if(!b) return;
+  var blob;
+  try{ blob = buildPdfBlob(b); }
+  catch(e){ toast(e.message); return; }
+  var file = null;
+  try{ file = new File([blob],pdfFileName(b),{type:"application/pdf"}); }catch(e){}
+  var totals = billTotals(b.items,b.discount);
+  var msg = "Hello "+b.customer+", your DMS bill "+b.number+
+    " is ready. Total: "+money(totals.total)+", Paid: "+money(billPaid(b))+
+    ", Balance: "+money(billBalance(b))+". Thank you for choosing DMS.";
+  if(file && navigator.canShare && navigator.canShare({files:[file]})){
+    navigator.share({files:[file],title:"DMS Invoice "+b.number,text:msg})
+      .catch(function(){ /* user cancelled share sheet */ });
+    return;
+  }
+  downloadBlob(blob,pdfFileName(b));
+  var phone = normalizePhone(b.phone);
+  if(phone.length>=11){
+    window.open("https://wa.me/"+phone+"?text="+encodeURIComponent(msg+
+      " I have attached the bill PDF."),"_blank");
+    toast("PDF downloaded. Attach it in the WhatsApp chat that opened.");
+  }else{
+    toast("PDF downloaded. Add the customer phone number to open WhatsApp directly.");
+  }
+}
+
+/* ---------- Excel ---------- */
+function excelStatus(msg){
+  var el = document.getElementById("excelStatus");
+  el.style.display = ""; el.textContent = msg;
+}
+function exportExcel(){
+  if(!window.XLSX){
+    excelStatus("Excel library could not load. Check internet connection and try again — your bills are safe in this browser.");
+    toast("Excel library could not load. Check internet and try again.");
+    return;
+  }
+  var billRows = bills.map(function(b){
+    var t = billTotals(b.items,b.discount);
+    return { "Bill ID":b.id,"Bill Number":b.number,"Customer":b.customer,"Phone":b.phone||"",
+      "Date":b.date,"Subtotal":t.subtotal,"Discount":t.discount,"Total":t.total,
+      "Paid":billPaid(b),"Balance":billBalance(b),"Status":billStatus(b),"Notes":b.notes||"" };
+  });
+  var itemRows = [], paymentRows = [];
+  bills.forEach(function(b){
+    (b.items||[]).forEach(function(i){
+      itemRows.push({ "Bill ID":b.id,"Bill Number":b.number,"Service":i.service,
+        "Qty":i.qty,"Amount":i.amount,"Line Total":round2(i.qty*i.amount) });
+    });
+    (b.payments||[]).forEach(function(p){
+      paymentRows.push({ "Bill ID":b.id,"Bill Number":b.number,"Payment ID":p.id,
+        "Date":p.date,"Amount":p.amount,"Mode":p.mode });
+    });
+  });
+  var wb = window.XLSX.utils.book_new();
+  window.XLSX.utils.book_append_sheet(wb,window.XLSX.utils.json_to_sheet(billRows),"Bills");
+  window.XLSX.utils.book_append_sheet(wb,window.XLSX.utils.json_to_sheet(itemRows),"Items");
+  window.XLSX.utils.book_append_sheet(wb,window.XLSX.utils.json_to_sheet(paymentRows),"Payments");
+  window.XLSX.writeFile(wb,"DMS-Billing-Backup-"+todayStr()+".xlsx");
+  excelStatus("Excel backup downloaded with "+bills.length+" bill(s). Keep this file safe.");
+  toast("Excel backup downloaded.");
+}
+function cellDate(v){
+  if(v==null || v==="") return todayStr();
+  if(typeof v==="number" && window.XLSX && window.XLSX.SSF){
+    var d = window.XLSX.SSF.parse_date_code(v);
+    if(d) return d.y+"-"+String(d.m).padStart(2,"0")+"-"+String(d.d).padStart(2,"0");
+  }
+  var s = String(v).slice(0,10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : todayStr();
+}
+function importExcel(file){
+  if(!window.XLSX){
+    excelStatus("Excel library could not load. Check internet connection and try again.");
+    return;
+  }
+  file.arrayBuffer().then(function(buf){
+    var wb = window.XLSX.read(buf,{type:"array"});
+    function rows(name){
+      var sheet = wb.Sheets[name];
+      return sheet ? window.XLSX.utils.sheet_to_json(sheet,{defval:""}) : [];
+    }
+    var billRows = rows("Bills"), itemRows = rows("Items"), paymentRows = rows("Payments");
+    if(!billRows.length) throw new Error("No Bills sheet data found in this file.");
+    var restored = billRows.map(function(r){
+      return {
+        id: String(r["Bill ID"]||uid()),
+        number: String(r["Bill Number"]||"DMS-0001"),
+        customer: String(r["Customer"]||"Customer"),
+        phone: String(r["Phone"]||""),
+        date: cellDate(r["Date"]),
+        discount: round2(r["Discount"]),
+        notes: String(r["Notes"]||""),
+        items: [], payments: []
+      };
+    });
+    var byId = {};
+    restored.forEach(function(b){ byId[b.id]=b; byId[b.number]=b; });
+    itemRows.forEach(function(r){
+      var b = byId[String(r["Bill ID"])] || byId[String(r["Bill Number"])];
+      if(b) b.items.push({ service:String(r["Service"]||"Service"),
+        qty:Math.max(1,parseInt(r["Qty"],10)||1), amount:round2(r["Amount"]) });
+    });
+    paymentRows.forEach(function(r){
+      var b = byId[String(r["Bill ID"])] || byId[String(r["Bill Number"])];
+      if(b && round2(r["Amount"])>0) b.payments.push({
+        id:String(r["Payment ID"]||uid()), date:cellDate(r["Date"]),
+        amount:round2(r["Amount"]), mode:String(r["Mode"]||"Cash") });
+    });
+    restored.forEach(function(b){
+      if(!b.items.length) b.items.push({service:"Service",qty:1,amount:0});
+    });
+    if(!window.confirm("Restore "+restored.length+" bill(s) from Excel? This replaces the bills currently in this browser.")){
+      excelStatus("Restore cancelled. Your current bills are unchanged.");
+      return;
+    }
+    bills = restored;
+    saveBills(); renderAll(); resetForm();
+    excelStatus("Restored "+bills.length+" bill(s) from Excel successfully.");
+    toast("Excel restore complete.");
+  }).catch(function(e){
+    excelStatus("Could not restore this file: "+e.message+" Use an Excel backup downloaded from DMS Billing.");
+    toast("Excel restore failed. Check the file and try again.");
+  });
+}
+
+/* ---------- events ---------- */
+document.getElementById("skipBtn").addEventListener("click",hideOpening);
+document.getElementById("replayBtn").addEventListener("click",playOpening);
+document.querySelectorAll(".tab[data-view]").forEach(function(t){
+  t.addEventListener("click",function(){ showView(t.getAttribute("data-view")); });
+});
+document.querySelectorAll("[data-goto]").forEach(function(btn){
+  btn.addEventListener("click",function(){ showView(btn.getAttribute("data-goto")); });
+});
+document.getElementById("addItemBtn").addEventListener("click",function(){
+  document.getElementById("itemRows").appendChild(itemRow());
+  refreshFormTotals();
+});
+["fDiscount","fPaid"].forEach(function(id){
+  document.getElementById(id).addEventListener("input",refreshFormTotals);
+});
+document.getElementById("billForm").addEventListener("submit",submitBill);
+document.getElementById("cancelEditBtn").addEventListener("click",function(){
+  resetForm(); showView("history");
+});
+document.getElementById("searchBox").addEventListener("input",renderAll);
+document.getElementById("filterBox").addEventListener("change",renderAll);
+document.getElementById("collectForm").addEventListener("submit",submitCollect);
+document.getElementById("closeCollectBtn").addEventListener("click",function(){
+  document.getElementById("collectModal").classList.remove("open");
+});
+document.getElementById("closeInvoiceBtn").addEventListener("click",function(){
+  document.getElementById("invoiceModal").classList.remove("open");
+});
+document.getElementById("downloadPdfBtn").addEventListener("click",downloadPdf);
+document.getElementById("sendPdfBtn").addEventListener("click",sendPdf);
+document.getElementById("exportExcelBtn").addEventListener("click",exportExcel);
+document.getElementById("importExcelInput").addEventListener("change",function(ev){
+  if(ev.target.files && ev.target.files[0]) importExcel(ev.target.files[0]);
+  ev.target.value = "";
+});
+document.body.addEventListener("click",function(ev){
+  var btn = ev.target.closest ? ev.target.closest("[data-action]") : null;
+  if(!btn) return;
+  var id = btn.getAttribute("data-id"), action = btn.getAttribute("data-action");
+  var b = findBill(id); if(!b) return;
+  if(action==="invoice") openInvoice(id);
+  else if(action==="collect") openCollect(id);
+  else if(action==="edit") startEdit(b);
+  else if(action==="delete"){
+    if(window.confirm("Delete bill "+b.number+" for "+b.customer+"? This cannot be undone.")){
+      bills = bills.filter(function(x){ return x.id!==id; });
+      saveBills(); renderAll(); toast("Bill deleted.");
+    }
+  }
+});
+["invoiceModal","collectModal"].forEach(function(id){
+  document.getElementById(id).addEventListener("click",function(ev){
+    if(ev.target===this) this.classList.remove("open");
+  });
+});
+
+/* ---------- init ---------- */
+renderScatter(document.getElementById("openScatter"),false);
+renderScatter(document.getElementById("bgScatter"),true);
+renderSparks();
+resetForm();
+renderAll();
+playOpening();
+})();
+}
+</script>
+</body>
+</html>
