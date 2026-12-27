@@ -213,6 +213,28 @@ textarea{min-height:74px;resize:vertical}
 .inv-sums div{display:flex;justify-content:space-between;padding:6px 0}
 .inv-sums .grand{font-size:19px;font-weight:900;border-top:2px solid #161310;margin-top:6px;padding-top:10px}
 footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px;line-height:1.6}
+.syncbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 16px}
+.sync-pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);
+  border-radius:999px;padding:.5rem 1rem;font-size:13px;font-weight:700;color:var(--muted);
+  background:rgba(17,16,14,.85)}
+.sync-pill.ok{color:var(--green);border-color:rgba(53,208,127,.55)}
+.sync-pill.busy{color:var(--gold);border-color:rgba(255,176,0,.6)}
+.sync-pill.err{color:#ffb37a;border-color:rgba(255,106,0,.7)}
+#gate{position:fixed;inset:0;z-index:45;display:none;align-items:center;justify-content:center;
+  padding:18px 12px;overflow-y:auto;
+  background:radial-gradient(700px 420px at 50% 35%, rgba(255,106,0,.20), transparent 65%),rgba(3,3,3,.96)}
+#gate.open{display:flex}
+.gate-box{width:min(440px,100%);border:1px solid var(--line);border-radius:24px;
+  background:linear-gradient(160deg,var(--panel2),var(--panel));box-shadow:var(--shadow);
+  padding:clamp(20px,5vw,34px);text-align:center}
+.gate-box .brand-dms{justify-content:center;font-size:52px}
+.gate-box h2{margin:10px 0 6px;font-size:23px}
+.gate-box p{color:var(--muted);line-height:1.55;font-size:14px;margin:0 0 18px}
+.gate-box form{text-align:left}
+.gate-box .actions{justify-content:center}
+.gate-box .btn{width:100%}
+#gateError{display:none;border:1px solid rgba(255,90,90,.55);background:rgba(255,90,90,.10);
+  color:#ffb3b3;border-radius:12px;padding:11px 14px;font-size:14px;line-height:1.5;margin-bottom:14px;text-align:left}
 .view{display:none}.view.active{display:block}
 .file-label{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);
   border-radius:999px;padding:.78rem 1.35rem;font-weight:800;cursor:pointer;min-height:48px;color:#fff;margin:0}
@@ -290,6 +312,7 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
       <button class="tab" data-view="history" type="button">Bill History</button>
       <button class="tab" data-view="excel" type="button">Excel Backup</button>
       <button class="tab" id="replayBtn" type="button">Replay DMS</button>
+      <button class="tab" id="lockBtn" type="button" style="display:none">Lock</button>
     </nav>
   </header>
 
@@ -303,6 +326,11 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
         <button class="btn ghost" type="button" data-goto="history">View Bill History</button>
       </div>
     </section>
+    <div class="syncbar">
+      <span class="sync-pill" id="syncPill">Checking Drive sync…</span>
+      <button class="btn ghost small" type="button" id="retrySyncBtn" style="display:none">Retry Save to Drive</button>
+      <button class="btn ghost small" type="button" id="refreshDriveBtn" style="display:none">Refresh from Drive</button>
+    </div>
     <section class="stats" aria-label="Summary">
       <div class="stat"><small>Today Income</small><strong class="green" id="statToday">₹0</strong></div>
       <div class="stat"><small>This Month Income</small><strong class="gold" id="statMonth">₹0</strong></div>
@@ -394,7 +422,7 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
     <section class="card">
       <h3>Excel Backend — Backup &amp; Restore</h3>
       <p class="hint">Download all bills, service items and payments as one Excel file (.xlsx) with three sheets: <b>Bills</b>, <b>Items</b> and <b>Payments</b>. Restore brings the data back from that file.</p>
-      <div class="notice">Bills are saved in this browser on this device (localStorage). They do not sync between phone and laptop automatically — use the Excel backup to move or restore your data safely.</div>
+      <div class="notice" id="driveNotice">Checking Drive sync…</div>
       <div class="actions">
         <button class="btn" type="button" id="exportExcelBtn">Download Excel Backup</button>
         <label class="file-label">Import / Restore from Excel
@@ -406,7 +434,27 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
     </section>
   </main>
 
-  <footer>DMS — Digital Marketing Service &amp; Academy<br>Data is stored on this device. Keep regular Excel backups.</footer>
+  <footer>DMS — Digital Marketing Service &amp; Academy<br><span id="footerNote">Keep regular Excel backups.</span></footer>
+</div>
+
+<!-- Owner password gate (only when Drive sync API_URL is set) -->
+<div id="gate" role="dialog" aria-modal="true" aria-label="Owner login">
+  <div class="gate-box">
+    <div class="brand-dms" aria-hidden="true"><span>D</span><span class="m">M</span><span class="s">S</span></div>
+    <h2 id="gateTitle">Owner Login</h2>
+    <p id="gateText">Enter your owner password to load your bills from your Google Drive Sheet.</p>
+    <div id="gateError"></div>
+    <form id="gateForm">
+      <div><label for="gatePassword">Owner Password</label>
+        <input id="gatePassword" type="password" autocomplete="current-password" required placeholder="Your owner password"></div>
+      <div id="gateConfirmBox" style="display:none;margin-top:12px"><label for="gateConfirm">Confirm Password</label>
+        <input id="gateConfirm" type="password" autocomplete="new-password" placeholder="Type the same password again"></div>
+      <div class="actions">
+        <button class="btn" type="submit" id="gateSubmitBtn">Login &amp; Load Bills</button>
+      </div>
+    </form>
+    <p style="margin:16px 0 0;font-size:12px">Your bills live in the <b>DMS Billing</b> Google Sheet in your own Drive. The Sheet stays private — only this password can load or change the data.</p>
+  </div>
 </div>
 
 <!-- Invoice modal -->
@@ -445,6 +493,15 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
 
 <script>
 "use strict";
+/* ============================================================
+   GOOGLE DRIVE SHEET BACKEND (Muthu Maligai style)
+   Paste the deployed Apps Script Web App URL (ends with /exec)
+   between the quotes below, then push to GitHub.
+   Example: const API_URL = "https://script.google.com/macros/s/AKfyc.../exec";
+   Leave empty "" for local-only mode on this device.
+   ============================================================ */
+const API_URL = "https://script.google.com/macros/s/AKfycbyarerf-Uggps1tNCfEhJMntMWVkDDcMW6AcHoLQkwqR14q-jIxMb34pTM24jwh2vX9/exec";
+
 /* ================= pure helpers (also unit-tested in Node) ================= */
 function round2(n){ return Math.round((Number(n)||0)*100)/100; }
 function billTotals(items, discount){
@@ -484,6 +541,10 @@ if(typeof document !== "undefined"){
 var STORAGE_KEY = "dms-billing-bills-v1";
 var bills = loadBills();
 var editingId = null, invoiceId = null, collectId = null, openingTimer = null;
+var ownerPassword = "";          /* memory only, never saved on the device */
+var driveConnected = false;      /* true after login + load from Sheet */
+var gateMode = "login";          /* "set" first time, then "login" */
+var pendingSync = null;          /* last failed Drive save, for Retry */
 
 var SCATTER = [
   ["Website Design",4,10,15,-6,1,0],["Instagram",78,8,16,5,1,0],
@@ -543,6 +604,208 @@ function saveBills(){
   try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(bills)); }
   catch(e){ toast("Could not save on this device. Download an Excel backup."); }
 }
+
+/* ---------- Google Drive Sheet sync ---------- */
+function setSync(state,msg){
+  var pill = document.getElementById("syncPill");
+  if(pill){
+    pill.className = "sync-pill"+(state?" "+state:"");
+    pill.textContent = msg;
+  }
+  var retry = document.getElementById("retrySyncBtn");
+  if(retry) retry.style.display = pendingSync ? "" : "none";
+  var refresh = document.getElementById("refreshDriveBtn");
+  if(refresh) refresh.style.display = (API_URL && driveConnected) ? "" : "none";
+}
+function driveNoticeText(){
+  if(!API_URL){
+    return "Drive sync not connected yet — bills are saved only in this browser on this device. "+
+      "They do not sync between phone and laptop. Use the Excel backup to move or restore your data safely.";
+  }
+  if(driveConnected){
+    return "Drive sync connected: your bills live in the DMS Billing Google Sheet in your own Drive "+
+      "and sync across phone, tablet and laptop. This browser keeps only a cache copy for offline viewing. "+
+      "Excel download below is an extra backup.";
+  }
+  return "Drive sync is set up. Login with your owner password to load bills from your Google Drive Sheet. "+
+    "Until then, anything shown is only the offline cache on this device.";
+}
+function refreshDriveLabels(){
+  var n = document.getElementById("driveNotice");
+  if(n) n.textContent = driveNoticeText();
+  var f = document.getElementById("footerNote");
+  if(f) f.textContent = API_URL
+    ? "Bills sync to your DMS Billing Google Sheet in Drive. Keep regular Excel backups too."
+    : "Drive sync not connected yet — data is on this device only. Keep regular Excel backups.";
+  var lock = document.getElementById("lockBtn");
+  if(lock) lock.style.display = API_URL ? "" : "none";
+  if(!API_URL) setSync("", "Drive sync not connected yet — saved on this device only");
+}
+function apiPost(action, payload){
+  var body = Object.assign({action:action, password:ownerPassword}, payload||{});
+  return fetch(API_URL, {
+    method:"POST",
+    headers:{"Content-Type":"text/plain;charset=utf-8"},
+    body: JSON.stringify(body),
+    redirect:"follow"
+  }).then(function(res){
+    if(!res.ok) throw new Error("Drive server replied "+res.status+".");
+    return res.json();
+  }).then(function(data){
+    if(!data || data.ok!==true) throw new Error((data && data.error) || "Drive sync failed.");
+    return data;
+  });
+}
+function runSyncOp(op){
+  if(op.type==="saveBill") return apiPost("saveBill",{bill:op.bill});
+  if(op.type==="deleteBill") return apiPost("deleteBill",{billId:op.billId});
+  if(op.type==="collectPayment") return apiPost("collectPayment",{billId:op.billId,payment:op.payment});
+  if(op.type==="restoreAll"){
+    var chain = Promise.resolve();
+    op.deleteIds.forEach(function(id){
+      chain = chain.then(function(){ return apiPost("deleteBill",{billId:id}); });
+    });
+    op.bills.forEach(function(b){
+      chain = chain.then(function(){ return apiPost("saveBill",{bill:b}); });
+    });
+    return chain;
+  }
+  return Promise.reject(new Error("Unknown sync action."));
+}
+function syncToDrive(op){
+  if(!API_URL) return;
+  if(!driveConnected){
+    pendingSync = op;
+    setSync("err","Not logged in to Drive — change saved on this device only. Login to sync.");
+    return;
+  }
+  setSync("busy","Saving to Drive…");
+  runSyncOp(op).then(function(){
+    if(pendingSync===op) pendingSync = null;
+    setSync("ok","Saved to Drive ✓ — DMS Billing Sheet");
+  }).catch(function(e){
+    pendingSync = op;
+    setSync("err","Drive save failed: "+e.message+" Change is in this device cache — tap Retry.");
+    toast("Drive save failed. Tap Retry Save to Drive.");
+  });
+}
+function loadFromDrive(){
+  setSync("busy","Loading bills from Drive…");
+  return apiPost("list",{}).then(function(data){
+    var serverBills = Array.isArray(data.bills) ? data.bills : [];
+    driveConnected = true;
+    if(serverBills.length===0 && bills.length>0){
+      if(window.confirm("Your Drive Sheet is empty, but this device has "+bills.length+
+          " bill(s) in its cache. Upload these bills to your Drive Sheet now? If you cancel, the empty Drive Sheet will replace this device cache.")){
+        var op = {type:"restoreAll", deleteIds:[], bills:JSON.parse(JSON.stringify(bills))};
+        setSync("busy","Uploading device bills to Drive…");
+        return runSyncOp(op).then(function(){
+          setSync("ok","Saved to Drive ✓ — DMS Billing Sheet");
+          refreshDriveLabels();
+        });
+      }
+    }
+    bills = serverBills;
+    saveBills(); renderAll(); resetForm();
+    setSync("ok","Loaded from Drive ✓ — DMS Billing Sheet");
+    refreshDriveLabels();
+  }).catch(function(e){
+    driveConnected = false;
+    setSync("err","Could not load from Drive: "+e.message+" Showing offline cache on this device.");
+    refreshDriveLabels();
+    throw e;
+  });
+}
+
+/* ---------- owner password gate ---------- */
+function gateError(msg){
+  var el = document.getElementById("gateError");
+  el.style.display = msg ? "" : "none";
+  el.textContent = msg || "";
+}
+function showGate(mode){
+  gateMode = mode;
+  var gate = document.getElementById("gate");
+  gate.classList.add("open");
+  document.getElementById("gateConfirmBox").style.display = mode==="set" ? "" : "none";
+  document.getElementById("gateTitle").textContent =
+    mode==="set" ? "Set Owner Password" : "Owner Login";
+  document.getElementById("gateText").textContent = mode==="set"
+    ? "First time: create your owner password (at least 6 characters). You will use it on phone, tablet and laptop to load your bills from Drive. Remember it — it cannot be recovered from the website."
+    : "Enter your owner password to load your bills from your Google Drive Sheet.";
+  document.getElementById("gateSubmitBtn").textContent =
+    mode==="set" ? "Set Password & Start" : "Login & Load Bills";
+  gateError("");
+  setTimeout(function(){
+    var inp = document.getElementById("gatePassword");
+    if(inp) inp.focus();
+  }, 60);
+}
+function hideGate(){
+  document.getElementById("gate").classList.remove("open");
+  document.getElementById("gatePassword").value = "";
+  document.getElementById("gateConfirm").value = "";
+}
+function initDriveGate(){
+  refreshDriveLabels();
+  if(!API_URL) return;
+  setSync("busy","Checking Drive sync…");
+  fetch(API_URL+"?action=status",{redirect:"follow"})
+    .then(function(res){ return res.json(); })
+    .then(function(data){
+      if(!data || data.ok!==true) throw new Error((data&&data.error)||"Drive check failed.");
+      showGate(data.passwordSet ? "login" : "set");
+      setSync("busy", data.passwordSet
+        ? "Login to load bills from Drive"
+        : "Set your owner password to start Drive sync");
+    })
+    .catch(function(e){
+      showGate("login");
+      gateError("Could not reach your Drive Sheet backend ("+e.message+
+        "). Check internet, then try login. Bills on this device cache are not shown until login.");
+      setSync("err","Drive check failed — login to retry");
+    });
+}
+function submitGate(ev){
+  ev.preventDefault();
+  var pw = document.getElementById("gatePassword").value;
+  var btn = document.getElementById("gateSubmitBtn");
+  if(gateMode==="set"){
+    if(pw.length<6){ gateError("Password must be at least 6 characters."); return; }
+    if(pw!==document.getElementById("gateConfirm").value){
+      gateError("Passwords do not match. Type the same password in both boxes."); return;
+    }
+  }
+  btn.disabled = true;
+  btn.textContent = gateMode==="set" ? "Setting password…" : "Logging in…";
+  ownerPassword = pw;
+  var first = gateMode==="set" ? apiPost("setPassword",{}) : apiPost("login",{});
+  first.then(function(){
+    return loadFromDrive();
+  }).then(function(){
+    hideGate();
+    toast("Bills loaded from your Drive Sheet.");
+    if(pendingSync) syncToDrive(pendingSync);
+  }).catch(function(e){
+    ownerPassword = "";
+    driveConnected = false;
+    gateError(e.message+" Check the password and internet, then try again.");
+  }).then(function(){
+    btn.disabled = false;
+    btn.textContent = gateMode==="set" ? "Set Password & Start" : "Login & Load Bills";
+  });
+}
+function lockApp(){
+  ownerPassword = "";
+  driveConnected = false;
+  pendingSync = null;
+  bills = [];
+  renderAll(); resetForm();
+  refreshDriveLabels();
+  setSync("busy","Locked — login to load bills from Drive");
+  showGate("login");
+}
+
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
 function nextBillNumber(){
   var max = 0;
@@ -742,6 +1005,7 @@ function submitBill(ev){
     b.items = items; b.discount = totals.discount;
     b.notes = document.getElementById("fNotes").value.trim();
     saveBills(); renderAll(); resetForm(); showView("history");
+    syncToDrive({type:"saveBill", bill:JSON.parse(JSON.stringify(b))});
     toast("Bill updated.");
     return;
   }
@@ -762,6 +1026,7 @@ function submitBill(ev){
   };
   bills.push(bill);
   saveBills(); renderAll(); resetForm(); showView("history");
+  syncToDrive({type:"saveBill", bill:JSON.parse(JSON.stringify(bill))});
   toast("Bill "+bill.number+" saved. Balance "+money(billBalance(bill))+".");
   openInvoice(bill.id);
 }
@@ -784,10 +1049,12 @@ function submitCollect(ev){
   var bal = billBalance(b);
   if(amount<=0){ toast("Enter an amount more than ₹0."); return; }
   if(amount>bal){ toast("Amount is more than the pending balance "+money(bal)+"."); return; }
-  b.payments.push({ id:uid(), amount:amount,
+  var payment = { id:uid(), amount:amount,
     mode:document.getElementById("cMode").value,
-    date:document.getElementById("cDate").value || todayStr() });
+    date:document.getElementById("cDate").value || todayStr() };
+  b.payments.push(payment);
   saveBills(); renderAll();
+  syncToDrive({type:"collectPayment", billId:b.id, payment:payment});
   document.getElementById("collectModal").classList.remove("open");
   toast(billBalance(b)<=0 ? "Fully paid. Thank you!" :
     "Payment saved. Balance "+money(billBalance(b))+" pending.");
@@ -1021,13 +1288,22 @@ function importExcel(file){
     restored.forEach(function(b){
       if(!b.items.length) b.items.push({service:"Service",qty:1,amount:0});
     });
-    if(!window.confirm("Restore "+restored.length+" bill(s) from Excel? This replaces the bills currently in this browser.")){
+    if(!window.confirm("Restore "+restored.length+" bill(s) from Excel? This replaces the current bills"+(API_URL?" in Drive and on this device.":" in this browser."))){
       excelStatus("Restore cancelled. Your current bills are unchanged.");
       return;
     }
+    var oldIds = bills.map(function(b){ return b.id; });
+    var restoredIds = {};
+    restored.forEach(function(b){ restoredIds[b.id]=true; });
     bills = restored;
     saveBills(); renderAll(); resetForm();
-    excelStatus("Restored "+bills.length+" bill(s) from Excel successfully.");
+    if(API_URL){
+      syncToDrive({type:"restoreAll",
+        deleteIds:oldIds.filter(function(id){ return !restoredIds[id]; }),
+        bills:JSON.parse(JSON.stringify(restored))});
+    }
+    excelStatus("Restored "+bills.length+" bill(s) from Excel successfully."+
+      (API_URL?" Saving to your Drive Sheet…":""));
     toast("Excel restore complete.");
   }).catch(function(e){
     excelStatus("Could not restore this file: "+e.message+" Use an Excel backup downloaded from DMS Billing.");
@@ -1036,6 +1312,18 @@ function importExcel(file){
 }
 
 /* ---------- events ---------- */
+document.getElementById("gateForm").addEventListener("submit",submitGate);
+document.getElementById("retrySyncBtn").addEventListener("click",function(){
+  if(pendingSync) syncToDrive(pendingSync);
+});
+document.getElementById("refreshDriveBtn").addEventListener("click",function(){
+  if(API_URL && driveConnected){
+    if(pendingSync && !window.confirm("One change has not saved to Drive yet. Refreshing will replace this device cache with the Drive copy. Continue?")) return;
+    loadFromDrive().then(function(){ toast("Refreshed from Drive."); })
+      .catch(function(){ toast("Refresh failed. Showing device cache."); });
+  }
+});
+document.getElementById("lockBtn").addEventListener("click",lockApp);
 document.getElementById("skipBtn").addEventListener("click",hideOpening);
 document.getElementById("replayBtn").addEventListener("click",playOpening);
 document.querySelectorAll(".tab[data-view]").forEach(function(t){
@@ -1082,7 +1370,9 @@ document.body.addEventListener("click",function(ev){
   else if(action==="delete"){
     if(window.confirm("Delete bill "+b.number+" for "+b.customer+"? This cannot be undone.")){
       bills = bills.filter(function(x){ return x.id!==id; });
-      saveBills(); renderAll(); toast("Bill deleted.");
+      saveBills(); renderAll();
+      syncToDrive({type:"deleteBill", billId:id});
+      toast("Bill deleted.");
     }
   }
 });
@@ -1098,6 +1388,7 @@ renderScatter(document.getElementById("bgScatter"),true);
 renderSparks();
 resetForm();
 renderAll();
+initDriveGate();
 playOpening();
 })();
 }
