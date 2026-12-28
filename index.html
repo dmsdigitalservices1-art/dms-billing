@@ -186,6 +186,9 @@ textarea{min-height:74px;resize:vertical}
 .badge.pending{background:rgba(255,106,0,.16);color:#ffb37a;border:1px solid rgba(255,106,0,.55)}
 .bill-nums{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0;color:var(--muted);font-size:14px}
 .bill-nums b{color:#fff}
+.customer-details{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 18px;margin:10px 0;color:var(--muted);font-size:14px;line-height:1.5}
+.customer-details b{color:#fff;font-weight:600}
+@media (max-width:640px){.customer-details{grid-template-columns:1fr}}
 .empty{text-align:center;color:var(--muted);padding:34px 12px;border:1px dashed rgba(255,255,255,.18);border-radius:16px;line-height:1.6}
 .notice{border:1px solid rgba(255,176,0,.45);background:rgba(255,176,0,.08);border-radius:14px;
   padding:13px 16px;color:#ffe2a8;line-height:1.55;font-size:14px;margin:14px 0}
@@ -310,6 +313,7 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
       <button class="tab active" data-view="dashboard" type="button">Dashboard</button>
       <button class="tab" data-view="newbill" type="button">New Bill</button>
       <button class="tab" data-view="history" type="button">Bill History</button>
+      <button class="tab" data-view="customers" type="button">Customers</button>
       <button class="tab" data-view="excel" type="button">Excel Backup</button>
       <button class="tab" id="replayBtn" type="button">Replay DMS</button>
       <button class="tab" id="lockBtn" type="button" style="display:none">Lock</button>
@@ -350,6 +354,8 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
       <h3 id="billFormTitle">Create Bill</h3>
       <p class="hint">Type the service and amount for this customer. No fixed prices — every amount is entered by you.</p>
       <form id="billForm">
+        <div style="margin-bottom:14px"><label for="fRegisteredCustomer">Select Registered Customer (optional)</label>
+          <select id="fRegisteredCustomer"><option value="">Type customer details manually below</option></select></div>
         <div class="grid">
           <div><label for="fCustomer">Customer Name *</label><input id="fCustomer" required placeholder="e.g. SMH Computers Center"></div>
           <div><label for="fPhone">Customer Phone (WhatsApp)</label><input id="fPhone" inputmode="tel" placeholder="e.g. 98765 43210"></div>
@@ -417,11 +423,44 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
     </section>
   </main>
 
+  <!-- Customers: New Customer Registration -->
+  <main id="view-customers" class="view">
+    <section class="card">
+      <h3 id="customerFormTitle">Register New Customer</h3>
+      <p class="hint">Save customer details for your work. Registered customers can be selected while creating a bill, and their name and phone fill automatically.</p>
+      <div id="customerStatus" class="notice" style="display:none"></div>
+      <form id="customerForm">
+        <div class="grid">
+          <div><label for="cuName">Customer Name *</label><input id="cuName" required placeholder="e.g. Kumar"></div>
+          <div><label for="cuPhone">Phone (WhatsApp) *</label><input id="cuPhone" inputmode="tel" required placeholder="e.g. 98765 43210"></div>
+          <div><label for="cuBusiness">Business / Shop Name</label><input id="cuBusiness" placeholder="e.g. SMH Computers Center"></div>
+          <div><label for="cuEmail">Email (optional)</label><input id="cuEmail" type="email" placeholder="e.g. customer@example.com"></div>
+          <div><label for="cuAddress">Address / Area</label><input id="cuAddress" placeholder="e.g. Main Road, Manapparai"></div>
+          <div><label for="cuService">Service Interest</label><input id="cuService" list="serviceList" placeholder="e.g. Website Design"></div>
+        </div>
+        <div style="margin-top:14px"><label for="cuNotes">Notes</label>
+          <textarea id="cuNotes" placeholder="Any note about this customer (optional)"></textarea></div>
+        <div class="actions">
+          <button class="btn" type="submit" id="saveCustomerBtn">Register Customer</button>
+          <button class="btn ghost" type="button" id="cancelCustomerEditBtn" style="display:none">Cancel Edit</button>
+        </div>
+      </form>
+    </section>
+    <section class="card">
+      <h3>Registered Customers</h3>
+      <p class="hint">Search by name, phone or business. Edit details, delete, or start a bill for a customer.</p>
+      <div class="toolbar">
+        <input id="customerSearchBox" type="search" placeholder="Search name / phone / business">
+      </div>
+      <div id="customerList"></div>
+    </section>
+  </main>
+
   <!-- Excel -->
   <main id="view-excel" class="view">
     <section class="card">
       <h3>Excel Backend — Backup &amp; Restore</h3>
-      <p class="hint">Download all bills, service items and payments as one Excel file (.xlsx) with three sheets: <b>Bills</b>, <b>Items</b> and <b>Payments</b>. Restore brings the data back from that file.</p>
+      <p class="hint">Download all bills, service items, payments and registered customers as one Excel file (.xlsx) with four sheets: <b>Bills</b>, <b>Items</b>, <b>Payments</b> and <b>Customers</b>. Restore brings the data back from that file.</p>
       <div class="notice" id="driveNotice">Checking Drive sync…</div>
       <div class="actions">
         <button class="btn" type="button" id="exportExcelBtn">Download Excel Backup</button>
@@ -537,10 +576,34 @@ function normalizeOwnerPhone(phone){
   else if(digits.length === 11 && digits.indexOf("0")===0) digits = digits.slice(1);
   return /^[6-9]\d{9}$/.test(digits) ? digits : "";
 }
+function validEmail(email){
+  email = String(email||"").trim();
+  return !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+function findDuplicateCustomer(customers, phone, excludeId){
+  var normalized = normalizeOwnerPhone(phone);
+  if(!normalized) return null;
+  var found = (customers||[]).filter(function(c){
+    return c.id!==excludeId && normalizeOwnerPhone(c.phone)===normalized;
+  });
+  return found[0] || null;
+}
+function searchCustomers(customers, query){
+  var q = String(query||"").trim().toLowerCase();
+  var sorted = (customers||[]).slice().sort(function(a,b){
+    return String(a.name||"").localeCompare(String(b.name||""));
+  });
+  if(!q) return sorted;
+  return sorted.filter(function(c){
+    return [c.name,c.phone,c.business,c.address,c.email,c.serviceInterest]
+      .join(" ").toLowerCase().indexOf(q) !== -1;
+  });
+}
 if(typeof module !== "undefined" && module.exports){
   module.exports = { round2:round2, billTotals:billTotals, billPaid:billPaid,
     billBalance:billBalance, billStatus:billStatus, todayStr:todayStr, normalizePhone:normalizePhone,
-    normalizeOwnerPhone:normalizeOwnerPhone };
+    normalizeOwnerPhone:normalizeOwnerPhone, validEmail:validEmail,
+    findDuplicateCustomer:findDuplicateCustomer, searchCustomers:searchCustomers };
 }
 
 /* ================= app ================= */
@@ -549,6 +612,9 @@ if(typeof document !== "undefined"){
 var STORAGE_KEY = "dms-billing-bills-v1";
 var SESSION_KEY = "dms-billing-session-v1"; /* remembered-login token, this device only */
 var bills = loadBills();
+var CUSTOMERS_KEY = "dms-billing-customers-v1";
+var customers = loadCustomers();
+var editingCustomerId = null;
 var editingId = null, invoiceId = null, collectId = null, openingTimer = null;
 var sessionToken = loadSessionToken(); /* long-lived token from login, saved per device */
 var driveConnected = false;      /* true after login + load from Sheet */
@@ -612,6 +678,18 @@ function loadBills(){
 function saveBills(){
   try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(bills)); }
   catch(e){ toast("Could not save on this device. Download an Excel backup."); }
+}
+
+function loadCustomers(){
+  try{
+    var raw = localStorage.getItem(CUSTOMERS_KEY);
+    var parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  }catch(e){ return []; }
+}
+function saveCustomersCache(){
+  try{ localStorage.setItem(CUSTOMERS_KEY, JSON.stringify(customers)); }
+  catch(e){ toast("Could not save customers on this device. Download an Excel backup."); }
 }
 
 /* ---------- remembered login (per device) ---------- */
@@ -698,6 +776,8 @@ function apiPost(action, payload){
     if(!data || data.ok!==true){
       var err = new Error((data && data.error) || "Drive sync failed.");
       err.authFailed = !!(data && data.authFailed) || isAuthError(err);
+      if(data && data.duplicate) err.duplicate = true;
+      if(data && data.existing) err.existing = data.existing;
       throw err;
     }
     /* namePhoneLogin issues a token; data calls may auto-renew its expiry */
@@ -712,6 +792,8 @@ function runSyncOp(op){
   if(op.type==="saveBill") return apiPost("saveBill",{bill:op.bill});
   if(op.type==="deleteBill") return apiPost("deleteBill",{billId:op.billId});
   if(op.type==="collectPayment") return apiPost("collectPayment",{billId:op.billId,payment:op.payment});
+  if(op.type==="saveCustomer") return apiPost("saveCustomer",{customer:op.customer});
+  if(op.type==="deleteCustomer") return apiPost("deleteCustomer",{customerId:op.customerId});
   if(op.type==="restoreAll"){
     var chain = Promise.resolve();
     op.deleteIds.forEach(function(id){
@@ -719,6 +801,12 @@ function runSyncOp(op){
     });
     op.bills.forEach(function(b){
       chain = chain.then(function(){ return apiPost("saveBill",{bill:b}); });
+    });
+    (op.customerDeleteIds||[]).forEach(function(id){
+      chain = chain.then(function(){ return apiPost("deleteCustomer",{customerId:id}); });
+    });
+    (op.customers||[]).forEach(function(c){
+      chain = chain.then(function(){ return apiPost("saveCustomer",{customer:c}); });
     });
     return chain;
   }
@@ -751,6 +839,12 @@ function syncToDrive(op){
     toast("Drive save failed. Tap Retry Save to Drive.");
   });
 }
+function loadCustomersFromDrive(){
+  return apiPost("listCustomers",{}).then(function(data){
+    customers = Array.isArray(data.customers) ? data.customers : [];
+    saveCustomersCache(); renderCustomers(); renderCustomerOptions();
+  });
+}
 function loadFromDrive(){
   setSync("busy","Loading bills from Drive…");
   return apiPost("list",{}).then(function(data){
@@ -761,6 +855,8 @@ function loadFromDrive(){
           " bill(s) in its cache. Upload these bills to your Drive Sheet now? If you cancel, the empty Drive Sheet will replace this device cache.")){
         var op = {type:"restoreAll", deleteIds:[], bills:JSON.parse(JSON.stringify(bills))};
         setSync("busy","Uploading device bills to Drive…");
+        op.customers = JSON.parse(JSON.stringify(customers));
+        op.customerDeleteIds = [];
         return runSyncOp(op).then(function(){
           setSync("ok","Saved to Drive ✓ — DMS Billing Sheet");
           refreshDriveLabels();
@@ -769,8 +865,14 @@ function loadFromDrive(){
     }
     bills = serverBills;
     saveBills(); renderAll(); resetForm();
-    setSync("ok","Loaded from Drive ✓ — DMS Billing Sheet");
-    refreshDriveLabels();
+    return loadCustomersFromDrive().then(function(){
+      setSync("ok","Loaded from Drive ✓ — DMS Billing Sheet");
+      refreshDriveLabels();
+    }).catch(function(){
+      /* bills loaded; customer list stays as device cache until refresh */
+      setSync("ok","Loaded from Drive ✓ — DMS Billing Sheet");
+      refreshDriveLabels();
+    });
   }).catch(function(e){
     driveConnected = false;
     setSync("err","Could not load from Drive: "+e.message+" Showing offline cache on this device.");
@@ -887,6 +989,8 @@ function lockApp(){
     driveConnected = false;
     pendingSync = null;
     bills = [];
+    customers = [];
+    saveCustomersCache();
     renderAll(); resetForm();
     refreshDriveLabels();
     setSync("busy","Signed out on this device — login with name + phone to load bills from Drive");
@@ -990,6 +1094,197 @@ function renderAll(){
   document.getElementById("billList").innerHTML = list.length
     ? list.map(billCard).join("")
     : '<div class="empty">No bills match this search.</div>';
+  renderCustomers();
+  renderCustomerOptions();
+}
+
+/* ---------- customer registration ---------- */
+function findCustomer(id){
+  return customers.filter(function(c){ return c.id===id; })[0] || null;
+}
+function customerStatus(msg){
+  var el = document.getElementById("customerStatus");
+  if(!el) return;
+  el.style.display = msg ? "" : "none";
+  el.textContent = msg || "";
+}
+function customerCard(c){
+  function detail(label,value){
+    return value ? "<div>"+label+": <b>"+esc(value)+"</b></div>" : "";
+  }
+  return '<article class="bill">'+
+    '<div class="bill-head"><div><b>'+esc(c.name)+'</b>'+
+    '<small>'+esc(c.phone)+(c.business?" &bull; "+esc(c.business):"")+'</small>'+
+    (c.registeredAt?'<small>Registered: '+esc(String(c.registeredAt).slice(0,10))+'</small>':"")+
+    '</div><span class="badge paid">Customer</span></div>'+
+    '<div class="customer-details">'+
+    detail("Business",c.business)+detail("Phone",c.phone)+
+    detail("Address / Area",c.address)+detail("Email",c.email)+
+    detail("Service Interest",c.serviceInterest)+detail("Notes",c.notes)+
+    '</div>'+
+    '<div class="actions" style="margin-top:6px">'+
+    '<button class="btn small" type="button" data-customer-action="bill" data-id="'+c.id+'">Create Bill</button>'+
+    '<button class="btn ghost small" type="button" data-customer-action="edit" data-id="'+c.id+'">Edit</button>'+
+    '<button class="btn danger small" type="button" data-customer-action="delete" data-id="'+c.id+'">Delete</button>'+
+    "</div></article>";
+}
+function renderCustomers(){
+  var box = document.getElementById("customerList");
+  if(!box) return;
+  var q = document.getElementById("customerSearchBox").value;
+  var list = searchCustomers(customers,q);
+  box.innerHTML = list.length
+    ? list.map(customerCard).join("")
+    : '<div class="empty">'+(customers.length
+        ? "No customers match this search."
+        : "No customers registered yet.<br>Register your first customer above.")+'</div>';
+}
+function renderCustomerOptions(){
+  var sel = document.getElementById("fRegisteredCustomer");
+  if(!sel) return;
+  var current = sel.value;
+  sel.innerHTML = '<option value="">Type customer details manually below</option>'+
+    searchCustomers(customers,"").map(function(c){
+      return '<option value="'+esc(c.id)+'">'+esc(c.name)+
+        (c.business?" — "+esc(c.business):"")+" ("+esc(c.phone)+")</option>";
+    }).join("");
+  if(findCustomer(current)) sel.value = current;
+}
+function resetCustomerForm(){
+  editingCustomerId = null;
+  document.getElementById("customerForm").reset();
+  document.getElementById("customerFormTitle").textContent = "Register New Customer";
+  document.getElementById("saveCustomerBtn").textContent = "Register Customer";
+  document.getElementById("cancelCustomerEditBtn").style.display = "none";
+}
+function startEditCustomer(c){
+  editingCustomerId = c.id;
+  document.getElementById("customerFormTitle").textContent = "Edit Customer — "+c.name;
+  document.getElementById("saveCustomerBtn").textContent = "Save Customer Changes";
+  document.getElementById("cancelCustomerEditBtn").style.display = "";
+  document.getElementById("cuName").value = c.name||"";
+  document.getElementById("cuPhone").value = c.phone||"";
+  document.getElementById("cuBusiness").value = c.business||"";
+  document.getElementById("cuEmail").value = c.email||"";
+  document.getElementById("cuAddress").value = c.address||"";
+  document.getElementById("cuService").value = c.serviceInterest||"";
+  document.getElementById("cuNotes").value = c.notes||"";
+  customerStatus("");
+  showView("customers");
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function upsertCustomerLocal(customer){
+  var found = false;
+  customers = customers.map(function(c){
+    if(c.id===customer.id){ found = true; return customer; }
+    return c;
+  });
+  if(!found) customers.push(customer);
+  saveCustomersCache(); renderCustomers(); renderCustomerOptions();
+}
+function showDuplicateCustomer(existing){
+  if(existing && !findCustomer(existing.id)) upsertCustomerLocal(existing);
+  var msg = "This phone number is already registered for "+
+    (existing?existing.name:"another customer")+
+    ". No duplicate was created — edit that customer instead.";
+  customerStatus(msg);
+  toast("Phone already registered. No duplicate created.");
+  if(existing && window.confirm(msg+"\n\nOpen that customer for editing?")){
+    startEditCustomer(findCustomer(existing.id) || existing);
+  }
+}
+function submitCustomer(ev){
+  ev.preventDefault();
+  var name = document.getElementById("cuName").value.trim();
+  var phone = normalizeOwnerPhone(document.getElementById("cuPhone").value);
+  var email = document.getElementById("cuEmail").value.trim();
+  if(!name){ customerStatus("Enter the customer name."); return; }
+  if(!phone){
+    customerStatus("Enter a valid 10-digit mobile number (starting with 6, 7, 8 or 9).");
+    return;
+  }
+  if(!validEmail(email)){
+    customerStatus("Enter a valid email address, or leave it empty.");
+    return;
+  }
+  var duplicate = findDuplicateCustomer(customers,phone,editingCustomerId);
+  if(duplicate){ showDuplicateCustomer(duplicate); return; }
+  var existing = editingCustomerId ? findCustomer(editingCustomerId) : null;
+  var customer = {
+    id: editingCustomerId || uid(),
+    name: name, phone: phone,
+    business: document.getElementById("cuBusiness").value.trim(),
+    address: document.getElementById("cuAddress").value.trim(),
+    email: email,
+    serviceInterest: document.getElementById("cuService").value.trim(),
+    notes: document.getElementById("cuNotes").value.trim(),
+    registeredAt: existing ? (existing.registeredAt||"") : todayStr()
+  };
+  var btn = document.getElementById("saveCustomerBtn");
+  var finish = function(saved){
+    upsertCustomerLocal(saved);
+    resetCustomerForm();
+    customerStatus("");
+    toast(existing ? "Customer updated." : "Customer registered.");
+  };
+  if(API_URL && (driveConnected || sessionToken)){
+    btn.disabled = true;
+    setSync("busy","Saving customer to Drive…");
+    apiPost("saveCustomer",{customer:customer}).then(function(data){
+      driveConnected = true;
+      setSync("ok","Saved to Drive ✓ — DMS Billing Sheet");
+      finish(data.customer || customer);
+    }).catch(function(e){
+      if(e.duplicate && e.existing){ showDuplicateCustomer(e.existing); return; }
+      if(isAuthError(e)){
+        clearSessionToken(); driveConnected = false;
+        setSync("err","Session expired — login again to save this customer to Drive.");
+        showGate(true);
+        return;
+      }
+      setSync("err","Drive save failed: "+e.message);
+      customerStatus("Could not save to Drive: "+e.message+" Check internet and try again.");
+    }).then(function(){ btn.disabled = false; });
+    return;
+  }
+  finish(customer);
+  if(API_URL) customerStatus("Saved on this device. Login to sync customers to Drive.");
+}
+function deleteCustomerRecord(c){
+  if(!window.confirm("Delete customer "+c.name+" ("+c.phone+")? Their old bills will stay as they are.")) return;
+  var finish = function(){
+    customers = customers.filter(function(x){ return x.id!==c.id; });
+    saveCustomersCache(); renderCustomers(); renderCustomerOptions();
+    if(editingCustomerId===c.id) resetCustomerForm();
+    toast("Customer deleted.");
+  };
+  if(API_URL && (driveConnected || sessionToken)){
+    setSync("busy","Deleting customer from Drive…");
+    apiPost("deleteCustomer",{customerId:c.id}).then(function(){
+      setSync("ok","Saved to Drive ✓ — DMS Billing Sheet");
+      finish();
+    }).catch(function(e){
+      if(isAuthError(e)){
+        clearSessionToken(); driveConnected = false; showGate(true);
+      }
+      setSync("err","Drive delete failed: "+e.message);
+      toast("Could not delete from Drive. Try again.");
+    });
+    return;
+  }
+  finish();
+}
+function useCustomerForBill(c){
+  resetForm();
+  document.getElementById("fRegisteredCustomer").value = c.id;
+  document.getElementById("fCustomer").value = c.business || c.name || "";
+  document.getElementById("fPhone").value = c.phone || "";
+  if(c.serviceInterest){
+    var firstService = document.querySelector("#itemRows .i-service");
+    if(firstService && !firstService.value) firstService.value = c.serviceInterest;
+  }
+  showView("newbill");
+  toast("Customer details filled. Add service amount and save the bill.");
 }
 
 /* ---------- bill form ---------- */
@@ -1051,6 +1346,7 @@ function resetForm(){
   document.getElementById("initialPaymentBox").style.display = "";
   document.getElementById("fDate").value = todayStr();
   document.getElementById("fPayDate").value = todayStr();
+  document.getElementById("fRegisteredCustomer").value = "";
   document.getElementById("fDiscount").value = 0;
   document.getElementById("fPaid").value = 0;
   var rows = document.getElementById("itemRows");
@@ -1063,6 +1359,9 @@ function startEdit(b){
   document.getElementById("saveBillBtn").textContent = "Save Changes";
   document.getElementById("cancelEditBtn").style.display = "";
   document.getElementById("initialPaymentBox").style.display = "none";
+  var matchedCustomer = findDuplicateCustomer(customers,b.phone,null) ||
+    customers.filter(function(c){ return c.name===b.customer || c.business===b.customer; })[0];
+  document.getElementById("fRegisteredCustomer").value = matchedCustomer ? matchedCustomer.id : "";
   document.getElementById("fCustomer").value = b.customer||"";
   document.getElementById("fPhone").value = b.phone||"";
   document.getElementById("fDate").value = b.date||todayStr();
@@ -1323,12 +1622,18 @@ function exportExcel(){
         "Date":p.date,"Amount":p.amount,"Mode":p.mode });
     });
   });
+  var customerRows = customers.map(function(c){
+    return { "Customer ID":c.id,"Name":c.name,"Phone":c.phone,"Business":c.business||"",
+      "Address":c.address||"","Email":c.email||"","Service Interest":c.serviceInterest||"",
+      "Notes":c.notes||"","Registered At":c.registeredAt||"","Updated At":c.updatedAt||"" };
+  });
   var wb = window.XLSX.utils.book_new();
   window.XLSX.utils.book_append_sheet(wb,window.XLSX.utils.json_to_sheet(billRows),"Bills");
   window.XLSX.utils.book_append_sheet(wb,window.XLSX.utils.json_to_sheet(itemRows),"Items");
   window.XLSX.utils.book_append_sheet(wb,window.XLSX.utils.json_to_sheet(paymentRows),"Payments");
+  window.XLSX.utils.book_append_sheet(wb,window.XLSX.utils.json_to_sheet(customerRows),"Customers");
   window.XLSX.writeFile(wb,"DMS-Billing-Backup-"+todayStr()+".xlsx");
-  excelStatus("Excel backup downloaded with "+bills.length+" bill(s). Keep this file safe.");
+  excelStatus("Excel backup downloaded with "+bills.length+" bill(s) and "+customers.length+" customer(s). Keep this file safe.");
   toast("Excel backup downloaded.");
 }
 function cellDate(v){
@@ -1352,6 +1657,8 @@ function importExcel(file){
       return sheet ? window.XLSX.utils.sheet_to_json(sheet,{defval:""}) : [];
     }
     var billRows = rows("Bills"), itemRows = rows("Items"), paymentRows = rows("Payments");
+    var customerRows = rows("Customers");
+    var hasCustomersSheet = !!wb.Sheets["Customers"];
     if(!billRows.length) throw new Error("No Bills sheet data found in this file.");
     var restored = billRows.map(function(r){
       return {
@@ -1381,21 +1688,55 @@ function importExcel(file){
     restored.forEach(function(b){
       if(!b.items.length) b.items.push({service:"Service",qty:1,amount:0});
     });
-    if(!window.confirm("Restore "+restored.length+" bill(s) from Excel? This replaces the current bills"+(API_URL?" in Drive and on this device.":" in this browser."))){
+    var restoredCustomers = null;
+    if(hasCustomersSheet){
+      var seenPhones = {};
+      restoredCustomers = [];
+      customerRows.forEach(function(r){
+        var phone = normalizeOwnerPhone(r["Phone"]);
+        var name = String(r["Name"]||"").trim();
+        if(!name || !phone || seenPhones[phone]) return;
+        seenPhones[phone] = true;
+        restoredCustomers.push({
+          id: String(r["Customer ID"]||uid()), name:name, phone:phone,
+          business:String(r["Business"]||""), address:String(r["Address"]||""),
+          email:validEmail(r["Email"]) ? String(r["Email"]||"").trim() : "",
+          serviceInterest:String(r["Service Interest"]||""),
+          notes:String(r["Notes"]||""),
+          registeredAt:String(r["Registered At"]||"").slice(0,19),
+          updatedAt:String(r["Updated At"]||"").slice(0,19)
+        });
+      });
+    }
+    if(!window.confirm("Restore "+restored.length+" bill(s)"+
+        (restoredCustomers ? " and "+restoredCustomers.length+" customer(s)" : "")+
+        " from Excel? This replaces the current bills"+
+        (restoredCustomers ? " and customers" : "")+
+        (API_URL?" in Drive and on this device.":" in this browser."))){
       excelStatus("Restore cancelled. Your current bills are unchanged.");
       return;
     }
     var oldIds = bills.map(function(b){ return b.id; });
     var restoredIds = {};
     restored.forEach(function(b){ restoredIds[b.id]=true; });
+    var oldCustomerIds = customers.map(function(c){ return c.id; });
     bills = restored;
+    if(restoredCustomers){
+      customers = restoredCustomers;
+      saveCustomersCache();
+    }
     saveBills(); renderAll(); resetForm();
     if(API_URL){
+      var restoredCustomerIds = {};
+      (restoredCustomers||[]).forEach(function(c){ restoredCustomerIds[c.id]=true; });
       syncToDrive({type:"restoreAll",
         deleteIds:oldIds.filter(function(id){ return !restoredIds[id]; }),
-        bills:JSON.parse(JSON.stringify(restored))});
+        bills:JSON.parse(JSON.stringify(restored)),
+        customerDeleteIds:restoredCustomers
+          ? oldCustomerIds.filter(function(id){ return !restoredCustomerIds[id]; }) : [],
+        customers:restoredCustomers ? JSON.parse(JSON.stringify(restoredCustomers)) : []});
     }
-    excelStatus("Restored "+bills.length+" bill(s) from Excel successfully."+
+    excelStatus("Restored "+bills.length+" bill(s)"+(restoredCustomers?" and "+customers.length+" customer(s)":"")+" from Excel successfully."+
       (API_URL?" Saving to your Drive Sheet…":""));
     toast("Excel restore complete.");
   }).catch(function(e){
@@ -1444,6 +1785,21 @@ document.getElementById("cancelEditBtn").addEventListener("click",function(){
   resetForm(); showView("history");
 });
 document.getElementById("searchBox").addEventListener("input",renderAll);
+document.getElementById("customerForm").addEventListener("submit",submitCustomer);
+document.getElementById("cancelCustomerEditBtn").addEventListener("click",function(){
+  resetCustomerForm(); customerStatus("");
+});
+document.getElementById("customerSearchBox").addEventListener("input",renderCustomers);
+document.getElementById("fRegisteredCustomer").addEventListener("change",function(){
+  var c = findCustomer(this.value);
+  if(!c) return;
+  document.getElementById("fCustomer").value = c.business || c.name || "";
+  document.getElementById("fPhone").value = c.phone || "";
+  if(c.serviceInterest){
+    var firstService = document.querySelector("#itemRows .i-service");
+    if(firstService && !firstService.value) firstService.value = c.serviceInterest;
+  }
+});
 document.getElementById("filterBox").addEventListener("change",renderAll);
 document.getElementById("collectForm").addEventListener("submit",submitCollect);
 document.getElementById("closeCollectBtn").addEventListener("click",function(){
@@ -1460,6 +1816,16 @@ document.getElementById("importExcelInput").addEventListener("change",function(e
   ev.target.value = "";
 });
 document.body.addEventListener("click",function(ev){
+  var cbtn = ev.target.closest ? ev.target.closest("[data-customer-action]") : null;
+  if(cbtn){
+    var customer = findCustomer(cbtn.getAttribute("data-id"));
+    if(!customer) return;
+    var caction = cbtn.getAttribute("data-customer-action");
+    if(caction==="bill") useCustomerForBill(customer);
+    else if(caction==="edit") startEditCustomer(customer);
+    else if(caction==="delete") deleteCustomerRecord(customer);
+    return;
+  }
   var btn = ev.target.closest ? ev.target.closest("[data-action]") : null;
   if(!btn) return;
   var id = btn.getAttribute("data-id"), action = btn.getAttribute("data-action");

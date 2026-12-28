@@ -29,19 +29,28 @@ so phone, tablet and laptop all see the same bills. Excel download is an extra b
   token expires/is revoked.
 - Dashboard: today income, this-month income, pending balance, total bills, recent bills,
   plus a sync status pill (Saving… / Saved to Drive ✓ / error with Retry)
+- **New Customer Registration (Customers tab):** register and maintain customer details
+  for Leo's work — name, phone (unique, duplicate phone is warned and never duplicated),
+  business/shop name, address/area, optional email, service interest, notes, registered
+  date. Search by name/phone/business, view details, edit, delete (with confirm), or tap
+  Create Bill. In Create Bill, **Select Registered Customer** auto-fills customer name +
+  phone (manual typing still works exactly as before). Customers save to the `Customers`
+  tab in the same Drive Sheet and sync across devices like bills.
 - Create bill: customer, phone, service rows (qty × amount, no preset prices), discount,
   amount paid, Cash/UPI/Card/Bank, date, notes
 - Partial payments keep the exact balance pending; collect the balance later from Bill History
 - Bill history with search and Fully Paid / Pending filter, edit and delete
 - DMS invoice with **Download PDF** and **Send PDF to Customer** (phone share sheet with the
   PDF attached where supported; otherwise PDF downloads and WhatsApp opens to the customer number)
-- **Excel backup:** Download Excel Backup (.xlsx with `Bills`, `Items`, `Payments` sheets)
-  and Import/Restore from Excel (restore also saves back to the Drive Sheet when connected)
+- **Excel backup:** Download Excel Backup (.xlsx with `Bills`, `Items`, `Payments`,
+  `Customers` sheets) and Import/Restore from Excel (restore also saves back to the Drive
+  Sheet when connected; old Excel files without a `Customers` sheet still restore fine
+  and leave registered customers unchanged)
 
 ## Where data lives — honest version
 
 - **Drive sync connected (`API_URL` set):** the Google Sheet "DMS Billing" in Leo's Drive is
-  the real record. Tabs: `Bills`, `Items`, `Payments`, `Settings`. Every create / edit /
+  the real record. Tabs: `Bills`, `Items`, `Payments`, `Customers`, `Settings`. Every create / edit /
   delete / collect saves to the Sheet; the browser keeps only a cache copy for offline viewing,
   clearly labelled. If a Drive save fails, the change stays in the device cache and a
   **Retry Save to Drive** button appears — do not clear browser data until it says Saved to Drive ✓.
@@ -104,7 +113,7 @@ python3 -m http.server 8080
 
 ## Updating the backend
 
-If `apps-script/Code.gs` changes (e.g. the Name + Phone login update), paste the new code
+If `apps-script/Code.gs` changes (e.g. the Name + Phone login or Customer Registration update), paste the new code
 into Apps Script, then **Deploy → Manage deployments → Edit → New version → Deploy** so the
 same `/exec` URL serves the new code, and push the updated `index.html` to GitHub (Vercel
 auto-deploys). Existing bills stay as they are; each device logs in once with name + phone
