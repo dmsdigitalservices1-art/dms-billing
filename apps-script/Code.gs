@@ -4,18 +4,22 @@
  * Bound to a Google Sheet named "DMS Billing" in Leo's own Drive.
  * Tabs: Bills, Items, Payments, Settings (created automatically).
  *
- * Security:
+ * Login (Muthu Maligai concept): Name + Phone number only.
+ * No PIN, no password. First login registers the owner name+phone
+ * in Settings; later logins must use the same phone number.
+ *
+ * Security (personal use):
  * - The Sheet itself stays private in Leo's Drive. Never share it.
  * - The web app is deployed "Execute as: Me, Access: Anyone" so the
- *   website can call it, but every data action requires the owner
- *   password OR a valid remembered-device session token. Only a
- *   salted SHA-256 hash of the password is stored in the Settings
- *   tab — never the plain password. Session tokens are also stored
- *   only as SHA-256 hashes with an expiry (365 days, auto-renewed
- *   when used near expiry); each device (phone/laptop/tab) gets its
- *   own token, and Lock/logout revokes that device's token.
- * - No bill data is returned without the correct password or a
- *   valid unexpired session token.
+ *   website can call it, but every data action requires a valid
+ *   remembered-device session token issued by namePhoneLogin.
+ *   Session tokens are stored only as SHA-256 hashes with an expiry
+ *   (365 days, auto-renewed when used near expiry); each device
+ *   (phone/laptop/tab) gets its own token, and Lock/logout revokes
+ *   that device's token.
+ * - Honest note: anyone who knows the registered phone number
+ *   could login on a new device, so keep the website link private.
+ * - No bill data is returned without a valid unexpired token.
  */
 
 var SHEET_NAME = "DMS Billing";
@@ -41,7 +45,9 @@ function doGet(e) {
     var action = (e && e.parameter && e.parameter.action) || "status";
     if (action === "status" || action === "setup") {
       ensureAllSheets_();
-      return json_({ ok: true, sheet: SHEET_NAME, passwordSet: !!getSetting_("passwordHash") });
+      return json_({ ok: true, sheet: SHEET_NAME,
+        ownerRegistered: !!getSetting_("ownerPhone"),
+        passwordSet: !!getSetting_("passwordHash") });
     }
     return json_({ ok: false, error: "Unknown action. Use POST for data actions." });
   } catch (err) {
@@ -59,20 +65,21 @@ function doPost(e) {
 
     if (action === "setup" || action === "status") {
       ensureAllSheets_();
-      return json_({ ok: true, sheet: SHEET_NAME, passwordSet: !!getSetting_("passwordHash") });
+      return json_({ ok: true, sheet: SHEET_NAME,
+        ownerRegistered: !!getSetting_("ownerPhone"),
+        passwordSet: !!getSetting_("passwordHash") });
     }
-    if (action === "setPassword") {
-      return json_(withLock_(function () { return setPassword_(body.password); }));
-    }
-    if (action === "login") {
-      return json_(withLock_(function () { return login_(body.password); }));
+    if (action === "namePhoneLogin") {
+      return json_(withLock_(function () {
+        return namePhoneLogin_(body.name, body.phone);
+      }));
     }
     if (action === "logout") {
       return json_(withLock_(function () { return logout_(body.sessionToken); }));
     }
 
-    /* Every data action requires the correct owner password OR a valid
-       remembered-device session token. Auth + action run under one lock
+    /* Every data action requires a valid remembered-device session
+       token from namePhoneLogin. Auth + action run under one lock
        so token renewal/revocation cannot race a data write. */
     return json_(withLock_(function () {
       var auth = checkAuth_(body);
@@ -107,47 +114,48 @@ function withLock_(fn) {
   }
 }
 
-/* ---------------- password ---------------- */
+/* ---------------- Name + Phone login (no PIN, no password) ---------------- */
 
-function hashPassword_(salt, password) {
+function hashValue_(salt, value) {
   var bytes = Utilities.computeDigest(
-    Utilities.DigestAlgorithm.SHA_256, salt + ":" + String(password || ""));
+    Utilities.DigestAlgorithm.SHA_256, salt + ":" + String(value || ""));
   return bytes.map(function (b) {
     var v = b < 0 ? b + 256 : b;
     return ("0" + v.toString(16)).slice(-2);
   }).join("");
 }
 
-function setPassword_(password) {
-  ensureAllSheets_();
-  if (getSetting_("passwordHash")) {
-    return { ok: false, error: "Owner password is already set. Use login." };
-  }
-  if (!password || String(password).length < 6) {
-    return { ok: false, error: "Password must be at least 6 characters." };
-  }
-  var salt = Utilities.getUuid();
-  setSetting_("passwordSalt", salt);
-  setSetting_("passwordHash", hashPassword_(salt, password));
-  var session = issueSessionToken_();
-  return { ok: true, passwordSet: true,
-    sessionToken: session.sessionToken, sessionExpiresAt: session.sessionExpiresAt };
+/* Accept +91 / 91 / 0 prefixes; return 10 digits starting 6-9, else "". */
+function normalizeOwnerPhone_(phone) {
+  var digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.indexOf("91") === 0) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.indexOf("0") === 0) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : "";
 }
 
-function checkPassword_(password) {
-  var hash = getSetting_("passwordHash");
-  if (!hash || !password) return false;
-  return hashPassword_(getSetting_("passwordSalt") || "", password) === hash;
-}
-
-function login_(password) {
+function namePhoneLogin_(name, phone) {
   ensureAllSheets_();
-  if (!getSetting_("passwordHash")) {
-    return { ok: false, error: "Owner password is not set yet.", passwordSet: false };
+  var cleanName = String(name || "").trim();
+  var cleanPhone = normalizeOwnerPhone_(phone);
+  if (!cleanName) return { ok: false, error: "Enter your name." };
+  if (!cleanPhone) {
+    return { ok: false,
+      error: "Enter a valid 10-digit mobile number (starting with 6, 7, 8 or 9)." };
   }
-  if (!checkPassword_(password)) return { ok: false, error: "Wrong password." };
+  var registeredPhone = normalizeOwnerPhone_(getSetting_("ownerPhone"));
+  var firstLogin = !registeredPhone;
+  if (firstLogin) {
+    setSetting_("ownerName", cleanName);
+    setSetting_("ownerPhone", cleanPhone);
+  } else if (registeredPhone !== cleanPhone) {
+    return { ok: false, authFailed: true,
+      error: "This phone number does not match the registered owner phone number." };
+  } else {
+    setSetting_("ownerName", cleanName); /* name can update, phone is the key */
+  }
   var session = issueSessionToken_();
-  return { ok: true, passwordSet: true,
+  return { ok: true, ownerRegistered: true, firstLogin: firstLogin,
+    ownerName: cleanName,
     sessionToken: session.sessionToken, sessionExpiresAt: session.sessionExpiresAt };
 }
 
@@ -157,7 +165,7 @@ function login_(password) {
    The plain token is returned to that device once and never stored. */
 
 function hashToken_(token) {
-  return hashPassword_("session", String(token || ""));
+  return hashValue_("session", String(token || ""));
 }
 
 function readSessionTokens_() {
@@ -224,14 +232,9 @@ function checkAuth_(body) {
   if (body && body.sessionToken) {
     var session = checkSessionToken_(body.sessionToken);
     if (session.ok) return session;
-    /* a remembered device whose token expired/was revoked must login again;
-       a correct password in the same request still works */
-    if (body.password && checkPassword_(body.password)) return { ok: true };
-    return { ok: false, authFailed: true,
-      error: "Session expired. Login again with your owner password." };
   }
-  if (body && checkPassword_(body.password)) return { ok: true };
-  return { ok: false, authFailed: true, error: "Wrong password." };
+  return { ok: false, authFailed: true,
+    error: "Session expired. Login again with your name and phone number." };
 }
 
 function logout_(token) {
