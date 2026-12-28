@@ -9,7 +9,7 @@ so phone, tablet and laptop all see the same bills. Excel download is an extra b
 ## Files
 
 - `index.html` — the complete app (opening animation, dashboard, bills, invoice PDF,
-  Excel backup/restore, Drive sync + owner password gate)
+  Excel backup/restore, Drive sync + Name + Phone login gate)
 - `apps-script/Code.gs` — Google Apps Script backend bound to the "DMS Billing" Sheet
 - `vercel.json` — Vercel static-site settings (no build step needed)
 
@@ -18,13 +18,15 @@ so phone, tablet and laptop all see the same bills. Excel download is an extra b
 - Dynamic opening: D (white) from left, M (orange) from top, S (white) from right join as DMS
   over a glowing orange cross/X, letters keep moving, services/platforms scattered floating
   (not rows), Skip + Replay, ~6.5 seconds
-- Owner password gate when Drive sync is connected: set the password once, then login
+- **Name + Phone login (Muthu Maligai concept) — no PIN, no password.** First login
+  registers the owner name + phone number in the Sheet `Settings`; later logins must use
+  the same phone number (name can update; +91/91/0 prefixes accepted). Login
   **once per device** — the device stays remembered for **1 year** (365 days, auto-renewed
-  when used near expiry), so phone/tablet/laptop open straight to billing with no password
+  when used near expiry), so phone/tablet/laptop open straight to billing with no login
   prompt. Each device gets its own session token; only its SHA-256 hash is stored in the
-  Sheet. The password itself is never saved on the device. **Lock** button signs out that
-  device only (revokes its token); other devices stay logged in. The password is asked
-  again only on a new device, after Lock, or if the token expires/is revoked.
+  Sheet. **Lock** button signs out that device only (revokes its token); other devices stay
+  logged in. Name + phone is asked again only on a new device, after Lock, or if the
+  token expires/is revoked.
 - Dashboard: today income, this-month income, pending balance, total bills, recent bills,
   plus a sync status pill (Saving… / Saved to Drive ✓ / error with Retry)
 - Create bill: customer, phone, service rows (qty × amount, no preset prices), discount,
@@ -46,13 +48,15 @@ so phone, tablet and laptop all see the same bills. Excel download is an extra b
 - **Drive sync not connected (`API_URL` empty):** bills are saved only in that browser on that
   device (`localStorage`), the site shows "Drive sync not connected yet", and phone/laptop do
   not sync. First login after connecting offers to upload existing device bills to the empty Sheet.
-- **Security:** the Sheet itself stays **private in Leo's Drive — never share it**. The Apps Script
-  web app runs as Leo with access "Anyone" so the website can call it, but every data action
-  requires the owner password or a valid remembered-device session token; only a salted
-  SHA-256 hash of the password (and hashes of session tokens, with expiry) is stored in
-  the `Settings` tab, never plain secrets, and no data is returned without one of them.
-  If the password is forgotten, Leo can open the Sheet himself and clear the
-  `passwordHash` / `passwordSalt` rows in `Settings`, then set a new password on the site.
+- **Security (personal use, honest version):** the Sheet itself stays **private in Leo's
+  Drive — never share it**. The Apps Script web app runs as Leo with access "Anyone" so the
+  website can call it, but every data action requires a valid remembered-device session
+  token issued by the Name + Phone login; only hashes of session tokens (with expiry) are
+  stored in the `Settings` tab, and no bill data is returned without a valid token.
+  **Anyone who knows the registered phone number could login on a new device, so keep the
+  website link private.** If the registered phone ever needs changing, Leo can open the
+  Sheet himself and edit/clear the `ownerName` / `ownerPhone` rows in `Settings`, then
+  login again with the new number (clearing `sessionTokens` signs out every device).
 
 Excel and PDF generation load libraries from a CDN (SheetJS, jsPDF), so those two
 actions need internet. Core billing shows a clear error message if a library cannot load.
@@ -78,10 +82,11 @@ actions need internet. Core billing shows a clear error message if a library can
      The live backend is the Apps Script deployment in Drive. If `Code.gs` changes later,
      paste it into Apps Script again and use **Deploy → Manage deployments → Edit → New version**
      (keep the same `/exec` URL).
-7. Open https://dms-billing.vercel.app — after the DMS opening, set the **owner password**
-   (at least 6 characters, remember it). Bills now load/save from the Drive Sheet.
-   Login once on each phone/tablet/laptop; that device then stays remembered for 1 year
-   and opens straight to billing. Use **Lock** to sign out a device.
+7. Open https://dms-billing.vercel.app — after the DMS opening, login with **name +
+   phone number** (no PIN, no password). First login registers that phone number; bills
+   now load/save from the Drive Sheet. Login once on each phone/tablet/laptop with the
+   same phone number; that device then stays remembered for 1 year and opens straight
+   to billing. Use **Lock** to sign out a device.
 
 ## Deploy on Vercel (free)
 
@@ -97,10 +102,10 @@ python3 -m http.server 8080
 # open http://localhost:8080
 ```
 
-## Updating the backend (remember-login)
+## Updating the backend
 
-If `apps-script/Code.gs` changes (e.g. the remember-login update), paste the new code into
-Apps Script, then **Deploy → Manage deployments → Edit → New version → Deploy** so the same
-`/exec` URL serves the new code, and push the updated `index.html` to GitHub (Vercel
-auto-deploys). Existing bills and the owner password stay as they are; each device logs in
-once after the update and is then remembered for 1 year.
+If `apps-script/Code.gs` changes (e.g. the Name + Phone login update), paste the new code
+into Apps Script, then **Deploy → Manage deployments → Edit → New version → Deploy** so the
+same `/exec` URL serves the new code, and push the updated `index.html` to GitHub (Vercel
+auto-deploys). Existing bills stay as they are; each device logs in once with name + phone
+after the update and is then remembered for 1 year.

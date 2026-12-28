@@ -437,23 +437,23 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
   <footer>DMS — Digital Marketing Service &amp; Academy<br><span id="footerNote">Keep regular Excel backups.</span></footer>
 </div>
 
-<!-- Owner password gate (only when Drive sync API_URL is set) -->
+<!-- Name + Phone login gate, Muthu Maligai concept (only when Drive sync API_URL is set) -->
 <div id="gate" role="dialog" aria-modal="true" aria-label="Owner login">
   <div class="gate-box">
     <div class="brand-dms" aria-hidden="true"><span>D</span><span class="m">M</span><span class="s">S</span></div>
     <h2 id="gateTitle">Owner Login</h2>
-    <p id="gateText">Enter your owner password to load your bills from your Google Drive Sheet.</p>
+    <p id="gateText">Enter your name and phone number to load your bills from your Google Drive Sheet. No PIN, no password.</p>
     <div id="gateError"></div>
     <form id="gateForm">
-      <div><label for="gatePassword">Owner Password</label>
-        <input id="gatePassword" type="password" autocomplete="current-password" required placeholder="Your owner password"></div>
-      <div id="gateConfirmBox" style="display:none;margin-top:12px"><label for="gateConfirm">Confirm Password</label>
-        <input id="gateConfirm" type="password" autocomplete="new-password" placeholder="Type the same password again"></div>
+      <div><label for="gateName">Your Name</label>
+        <input id="gateName" type="text" autocomplete="name" required placeholder="Your name"></div>
+      <div style="margin-top:12px"><label for="gatePhone">Phone Number</label>
+        <input id="gatePhone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="10-digit mobile number"></div>
       <div class="actions">
-        <button class="btn" type="submit" id="gateSubmitBtn">Login &amp; Load Bills</button>
+        <button class="btn" type="submit" id="gateSubmitBtn">Login</button>
       </div>
     </form>
-    <p style="margin:16px 0 0;font-size:12px">Your bills live in the <b>DMS Billing</b> Google Sheet in your own Drive. The Sheet stays private. Login once on this device and it stays remembered for 1 year — use <b>Lock</b> to sign out.</p>
+    <p style="margin:16px 0 0;font-size:12px">Personal use only: anyone who knows the registered phone number could login on a new device, so keep this link private. Your bills live in the <b>DMS Billing</b> Google Sheet in your own Drive and the Sheet stays private. Login once on this device and it stays remembered for 1 year — use <b>Lock</b> to sign out.</p>
   </div>
 </div>
 
@@ -530,9 +530,17 @@ function normalizePhone(phone){
   if(digits.length === 10) digits = "91"+digits;
   return digits;
 }
+/* Owner login phone: accept +91 / 91 / 0 prefixes, return 10 digits or "" */
+function normalizeOwnerPhone(phone){
+  var digits = String(phone||"").replace(/\D/g,"");
+  if(digits.length === 12 && digits.indexOf("91")===0) digits = digits.slice(2);
+  else if(digits.length === 11 && digits.indexOf("0")===0) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? digits : "";
+}
 if(typeof module !== "undefined" && module.exports){
   module.exports = { round2:round2, billTotals:billTotals, billPaid:billPaid,
-    billBalance:billBalance, billStatus:billStatus, todayStr:todayStr, normalizePhone:normalizePhone };
+    billBalance:billBalance, billStatus:billStatus, todayStr:todayStr, normalizePhone:normalizePhone,
+    normalizeOwnerPhone:normalizeOwnerPhone };
 }
 
 /* ================= app ================= */
@@ -542,10 +550,9 @@ var STORAGE_KEY = "dms-billing-bills-v1";
 var SESSION_KEY = "dms-billing-session-v1"; /* remembered-login token, this device only */
 var bills = loadBills();
 var editingId = null, invoiceId = null, collectId = null, openingTimer = null;
-var ownerPassword = "";          /* memory only, never saved on the device */
 var sessionToken = loadSessionToken(); /* long-lived token from login, saved per device */
 var driveConnected = false;      /* true after login + load from Sheet */
-var gateMode = "login";          /* "set" first time, then "login" */
+var ownerRegistered = null;      /* true once owner name+phone saved in Sheet */
 var pendingSync = null;          /* last failed Drive save, for Retry */
 
 var SCATTER = [
@@ -636,7 +643,7 @@ function saveSessionToken(token, expiresAt){
 function clearSessionToken(){ saveSessionToken("", ""); }
 function isAuthError(e){
   return !!(e && (e.authFailed ||
-    /session expired|wrong password|login again/i.test(String(e.message||""))));
+    /session expired|login again|phone number does not match/i.test(String(e.message||""))));
 }
 
 /* ---------- Google Drive Sheet sync ---------- */
@@ -662,8 +669,8 @@ function driveNoticeText(){
       "and sync across phone, tablet and laptop. This browser keeps only a cache copy for offline viewing. "+
       "Excel download below is an extra backup.";
   }
-  return "Drive sync is set up. Login once with your owner password and this device stays "+
-    "remembered for 1 year. Until then, anything shown is only the offline cache on this device.";
+  return "Drive sync is set up. Login once with your name and phone number (no PIN, no password) "+
+    "and this device stays remembered for 1 year. Until then, anything shown is only the offline cache on this device.";
 }
 function refreshDriveLabels(){
   var n = document.getElementById("driveNotice");
@@ -678,7 +685,7 @@ function refreshDriveLabels(){
 }
 function apiPost(action, payload){
   var body = Object.assign(
-    {action:action, password:ownerPassword, sessionToken:sessionToken}, payload||{});
+    {action:action, sessionToken:sessionToken}, payload||{});
   return fetch(API_URL, {
     method:"POST",
     headers:{"Content-Type":"text/plain;charset=utf-8"},
@@ -693,7 +700,7 @@ function apiPost(action, payload){
       err.authFailed = !!(data && data.authFailed) || isAuthError(err);
       throw err;
     }
-    /* login/setPassword issue a token; data calls may auto-renew its expiry */
+    /* namePhoneLogin issues a token; data calls may auto-renew its expiry */
     if(data.sessionToken) saveSessionToken(data.sessionToken, data.sessionExpiresAt);
     else if(data.sessionExpiresAt && sessionToken){
       saveSessionToken(sessionToken, data.sessionExpiresAt);
@@ -719,7 +726,7 @@ function runSyncOp(op){
 }
 function syncToDrive(op){
   if(!API_URL) return;
-  if(!driveConnected && !sessionToken && !ownerPassword){
+  if(!driveConnected && !sessionToken){
     pendingSync = op;
     setSync("err","Not logged in to Drive — change saved on this device only. Login to sync.");
     return;
@@ -734,11 +741,10 @@ function syncToDrive(op){
     pendingSync = op;
     if(isAuthError(e)){
       clearSessionToken();
-      ownerPassword = "";
       driveConnected = false;
       refreshDriveLabels();
       setSync("err","Session expired — login again to save this change to Drive.");
-      showGate("login");
+      showGate(true);
       return;
     }
     setSync("err","Drive save failed: "+e.message+" Change is in this device cache — tap Retry.");
@@ -773,34 +779,30 @@ function loadFromDrive(){
   });
 }
 
-/* ---------- owner password gate ---------- */
+/* ---------- Name + Phone login gate (Muthu Maligai concept) ---------- */
 function gateError(msg){
   var el = document.getElementById("gateError");
   el.style.display = msg ? "" : "none";
   el.textContent = msg || "";
 }
-function showGate(mode){
-  gateMode = mode;
+function showGate(registered){
+  if(typeof registered === "boolean") ownerRegistered = registered;
   var gate = document.getElementById("gate");
   gate.classList.add("open");
-  document.getElementById("gateConfirmBox").style.display = mode==="set" ? "" : "none";
-  document.getElementById("gateTitle").textContent =
-    mode==="set" ? "Set Owner Password" : "Owner Login";
-  document.getElementById("gateText").textContent = mode==="set"
-    ? "First time: create your owner password (at least 6 characters). This device then stays logged in for 1 year. Remember the password — you need it once on each new device, and it cannot be recovered from the website."
-    : "Enter your owner password once — this device then stays logged in for 1 year, so you will not be asked again on every open.";
-  document.getElementById("gateSubmitBtn").textContent =
-    mode==="set" ? "Set Password & Start" : "Login & Load Bills";
+  document.getElementById("gateTitle").textContent = "Owner Login";
+  document.getElementById("gateText").textContent = ownerRegistered
+    ? "Enter your name and your registered phone number. No PIN, no password. This device then stays logged in for 1 year, so you will not be asked again on every open."
+    : "First time: enter your name and phone number to register this billing account. No PIN, no password. Later, the same phone number is needed to login on a new device. This device then stays logged in for 1 year.";
+  document.getElementById("gateSubmitBtn").textContent = "Login";
   gateError("");
   setTimeout(function(){
-    var inp = document.getElementById("gatePassword");
+    var inp = document.getElementById("gateName");
     if(inp) inp.focus();
   }, 60);
 }
 function hideGate(){
   document.getElementById("gate").classList.remove("open");
-  document.getElementById("gatePassword").value = "";
-  document.getElementById("gateConfirm").value = "";
+  document.getElementById("gatePhone").value = "";
 }
 function checkDriveStatusAndGate(){
   setSync("busy","Checking Drive sync…");
@@ -808,13 +810,15 @@ function checkDriveStatusAndGate(){
     .then(function(res){ return res.json(); })
     .then(function(data){
       if(!data || data.ok!==true) throw new Error((data&&data.error)||"Drive check failed.");
-      showGate(data.passwordSet ? "login" : "set");
-      setSync("busy", data.passwordSet
-        ? "Login once — this device stays remembered for 1 year"
-        : "Set your owner password to start Drive sync");
+      var registered = typeof data.ownerRegistered === "boolean"
+        ? data.ownerRegistered : !!data.passwordSet;
+      showGate(registered);
+      setSync("busy", registered
+        ? "Login with name + phone — this device stays remembered for 1 year"
+        : "First login: enter name + phone to start Drive sync");
     })
     .catch(function(e){
-      showGate("login");
+      showGate(ownerRegistered);
       gateError("Could not reach your Drive Sheet backend ("+e.message+
         "). Check internet, then try login.");
       setSync("err","Drive check failed — login to retry");
@@ -824,7 +828,7 @@ function initDriveGate(){
   refreshDriveLabels();
   if(!API_URL) return;
   if(sessionToken){
-    /* Remembered device: go straight to billing, no password prompt. */
+    /* Remembered device: go straight to billing, no login prompt. */
     setSync("busy","Welcome back — loading bills from Drive…");
     loadFromDrive().then(function(){
       hideGate();
@@ -833,11 +837,10 @@ function initDriveGate(){
       if(isAuthError(e)){
         /* token expired or revoked (e.g. Lock on this device) — login once again */
         clearSessionToken();
-        ownerPassword = "";
         checkDriveStatusAndGate();
       }else{
         /* network/server problem: keep the remembered login, show cache,
-           Refresh from Drive retries without a password */
+           Refresh from Drive retries without login */
         setSync("err","Could not reach Drive ("+e.message+
           "). Showing offline cache — tap Refresh from Drive to retry.");
         refreshDriveLabels();
@@ -849,54 +852,45 @@ function initDriveGate(){
 }
 function submitGate(ev){
   ev.preventDefault();
-  var pw = document.getElementById("gatePassword").value;
+  var name = document.getElementById("gateName").value.trim();
+  var phone = normalizeOwnerPhone(document.getElementById("gatePhone").value);
   var btn = document.getElementById("gateSubmitBtn");
-  if(gateMode==="set"){
-    if(pw.length<6){ gateError("Password must be at least 6 characters."); return; }
-    if(pw!==document.getElementById("gateConfirm").value){
-      gateError("Passwords do not match. Type the same password in both boxes."); return;
-    }
+  if(!name){ gateError("Enter your name."); return; }
+  if(!phone){
+    gateError("Enter a valid 10-digit mobile number (starting with 6, 7, 8 or 9).");
+    return;
   }
   btn.disabled = true;
-  btn.textContent = gateMode==="set" ? "Setting password…" : "Logging in…";
-  ownerPassword = pw;
-  var first = gateMode==="set" ? apiPost("setPassword",{}) : apiPost("login",{});
-  first.then(function(){
-    /* apiPost saved the remembered-login token; password no longer needed.
-       (If an old backend returned no token, keep the password in memory
-       as a fallback for this session only.) */
-    if(sessionToken) ownerPassword = "";
+  btn.textContent = "Logging in…";
+  apiPost("namePhoneLogin",{name:name, phone:phone}).then(function(data){
+    ownerRegistered = true;
     return loadFromDrive();
   }).then(function(){
     hideGate();
-    toast(sessionToken
-      ? "Logged in — this device will stay remembered."
-      : "Bills loaded from your Drive Sheet.");
+    toast("Logged in — this device will stay remembered.");
     if(pendingSync) syncToDrive(pendingSync);
   }).catch(function(e){
-    ownerPassword = "";
     driveConnected = false;
     if(isAuthError(e)) clearSessionToken();
-    gateError(e.message+" Check the password and internet, then try again.");
+    gateError(e.message+" Check the name, phone number and internet, then try again.");
   }).then(function(){
     btn.disabled = false;
-    btn.textContent = gateMode==="set" ? "Set Password & Start" : "Login & Load Bills";
+    btn.textContent = "Login";
   });
 }
 function lockApp(){
   /* Lock = sign out this device: revoke its remembered token on the
-     server, clear it locally, then show the password gate. Other
+     server, clear it locally, then show the Name + Phone gate. Other
      devices stay logged in. Works offline too (local clear always). */
   var finish = function(){
     clearSessionToken();
-    ownerPassword = "";
     driveConnected = false;
     pendingSync = null;
     bills = [];
     renderAll(); resetForm();
     refreshDriveLabels();
-    setSync("busy","Signed out on this device — login to load bills from Drive");
-    showGate("login");
+    setSync("busy","Signed out on this device — login with name + phone to load bills from Drive");
+    showGate(true);
   };
   if(API_URL && sessionToken){
     apiPost("logout",{}).then(finish).catch(finish);
@@ -1422,8 +1416,7 @@ document.getElementById("refreshDriveBtn").addEventListener("click",function(){
       .catch(function(e){
         if(isAuthError(e)){
           clearSessionToken();
-          ownerPassword = "";
-          checkDriveStatusAndGate();
+              checkDriveStatusAndGate();
         }else{
           toast("Refresh failed. Showing device cache.");
         }
