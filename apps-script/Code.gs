@@ -8,12 +8,22 @@
  * - The Sheet itself stays private in Leo's Drive. Never share it.
  * - The web app is deployed "Execute as: Me, Access: Anyone" so the
  *   website can call it, but every data action requires the owner
- *   password. Only a salted SHA-256 hash of the password is stored
- *   in the Settings tab — never the plain password.
- * - No bill data is returned without the correct password.
+ *   password OR a valid remembered-device session token. Only a
+ *   salted SHA-256 hash of the password is stored in the Settings
+ *   tab — never the plain password. Session tokens are also stored
+ *   only as SHA-256 hashes with an expiry (365 days, auto-renewed
+ *   when used near expiry); each device (phone/laptop/tab) gets its
+ *   own token, and Lock/logout revokes that device's token.
+ * - No bill data is returned without the correct password or a
+ *   valid unexpired session token.
  */
 
 var SHEET_NAME = "DMS Billing";
+
+/* Remember-login: one long-lived token per device. */
+var SESSION_DAYS = 365;
+var SESSION_RENEW_WITHIN_DAYS = 30;
+var SESSION_MAX_TOKENS = 20;
 
 var HEADERS = {
   Bills: ["Bill ID", "Bill Number", "Customer", "Phone", "Date", "Discount",
@@ -51,21 +61,31 @@ function doPost(e) {
       ensureAllSheets_();
       return json_({ ok: true, sheet: SHEET_NAME, passwordSet: !!getSetting_("passwordHash") });
     }
-    if (action === "setPassword") return json_(setPassword_(body.password));
-    if (action === "login") return json_(login_(body.password));
-
-    /* every data action below requires the correct owner password */
-    if (!checkPassword_(body.password)) {
-      return json_({ ok: false, error: "Wrong password." });
+    if (action === "setPassword") {
+      return json_(withLock_(function () { return setPassword_(body.password); }));
+    }
+    if (action === "login") {
+      return json_(withLock_(function () { return login_(body.password); }));
+    }
+    if (action === "logout") {
+      return json_(withLock_(function () { return logout_(body.sessionToken); }));
     }
 
-    if (action === "list") return json_({ ok: true, bills: listBills_() });
-    if (action === "saveBill") return json_(withLock_(function () { return saveBill_(body.bill); }));
-    if (action === "deleteBill") return json_(withLock_(function () { return deleteBill_(body.billId); }));
-    if (action === "collectPayment") {
-      return json_(withLock_(function () { return collectPayment_(body.billId, body.payment); }));
-    }
-    return json_({ ok: false, error: "Unknown action: " + action });
+    /* Every data action requires the correct owner password OR a valid
+       remembered-device session token. Auth + action run under one lock
+       so token renewal/revocation cannot race a data write. */
+    return json_(withLock_(function () {
+      var auth = checkAuth_(body);
+      if (!auth.ok) return auth;
+      var result;
+      if (action === "list") result = { ok: true, bills: listBills_() };
+      else if (action === "saveBill") result = saveBill_(body.bill);
+      else if (action === "deleteBill") result = deleteBill_(body.billId);
+      else if (action === "collectPayment") result = collectPayment_(body.billId, body.payment);
+      else return { ok: false, error: "Unknown action: " + action };
+      if (auth.sessionExpiresAt) result.sessionExpiresAt = auth.sessionExpiresAt;
+      return result;
+    }));
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message || err) });
   }
@@ -109,7 +129,9 @@ function setPassword_(password) {
   var salt = Utilities.getUuid();
   setSetting_("passwordSalt", salt);
   setSetting_("passwordHash", hashPassword_(salt, password));
-  return { ok: true, passwordSet: true };
+  var session = issueSessionToken_();
+  return { ok: true, passwordSet: true,
+    sessionToken: session.sessionToken, sessionExpiresAt: session.sessionExpiresAt };
 }
 
 function checkPassword_(password) {
@@ -124,7 +146,103 @@ function login_(password) {
     return { ok: false, error: "Owner password is not set yet.", passwordSet: false };
   }
   if (!checkPassword_(password)) return { ok: false, error: "Wrong password." };
-  return { ok: true, passwordSet: true };
+  var session = issueSessionToken_();
+  return { ok: true, passwordSet: true,
+    sessionToken: session.sessionToken, sessionExpiresAt: session.sessionExpiresAt };
+}
+
+/* ---------------- remembered-device session tokens ----------------
+   Settings key "sessionTokens" holds a JSON list, one entry per device:
+   [{h: "<sha256 of token>", exp: <expiry epoch ms>, created: <epoch ms>}]
+   The plain token is returned to that device once and never stored. */
+
+function hashToken_(token) {
+  return hashPassword_("session", String(token || ""));
+}
+
+function readSessionTokens_() {
+  var raw = getSetting_("sessionTokens");
+  if (!raw) return [];
+  try {
+    var parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function writeSessionTokens_(tokens) {
+  setSetting_("sessionTokens", JSON.stringify(tokens));
+}
+
+function pruneSessionTokens_(tokens, nowMs) {
+  return tokens.filter(function (t) {
+    return t && t.h && Number(t.exp) > nowMs;
+  });
+}
+
+function issueSessionToken_() {
+  var nowMs = Date.now();
+  var tokens = pruneSessionTokens_(readSessionTokens_(), nowMs);
+  var token = Utilities.getUuid() + "." + Utilities.getUuid();
+  var expiresMs = nowMs + SESSION_DAYS * 24 * 60 * 60 * 1000;
+  tokens.push({ h: hashToken_(token), exp: expiresMs, created: nowMs });
+  /* keep the newest devices if the list ever grows too long */
+  if (tokens.length > SESSION_MAX_TOKENS) {
+    tokens = tokens.slice(tokens.length - SESSION_MAX_TOKENS);
+  }
+  writeSessionTokens_(tokens);
+  return { sessionToken: token, sessionExpiresAt: new Date(expiresMs).toISOString() };
+}
+
+/* Returns {ok:true, sessionExpiresAt} for a valid token (auto-renewing
+   it when it is within SESSION_RENEW_WITHIN_DAYS of expiry), else
+   {ok:false}. Expired tokens are pruned from Settings. */
+function checkSessionToken_(token) {
+  if (!token) return { ok: false };
+  var nowMs = Date.now();
+  var tokens = readSessionTokens_();
+  var hash = hashToken_(token);
+  var found = null;
+  tokens.forEach(function (t) { if (t && t.h === hash) found = t; });
+  var pruned = pruneSessionTokens_(tokens, nowMs);
+  if (!found || Number(found.exp) <= nowMs) {
+    if (pruned.length !== tokens.length) writeSessionTokens_(pruned);
+    return { ok: false };
+  }
+  var renewWithinMs = SESSION_RENEW_WITHIN_DAYS * 24 * 60 * 60 * 1000;
+  if (Number(found.exp) - nowMs < renewWithinMs) {
+    found.exp = nowMs + SESSION_DAYS * 24 * 60 * 60 * 1000;
+    writeSessionTokens_(pruned);
+  } else if (pruned.length !== tokens.length) {
+    writeSessionTokens_(pruned);
+  }
+  return { ok: true, sessionExpiresAt: new Date(Number(found.exp)).toISOString() };
+}
+
+function checkAuth_(body) {
+  if (body && body.sessionToken) {
+    var session = checkSessionToken_(body.sessionToken);
+    if (session.ok) return session;
+    /* a remembered device whose token expired/was revoked must login again;
+       a correct password in the same request still works */
+    if (body.password && checkPassword_(body.password)) return { ok: true };
+    return { ok: false, authFailed: true,
+      error: "Session expired. Login again with your owner password." };
+  }
+  if (body && checkPassword_(body.password)) return { ok: true };
+  return { ok: false, authFailed: true, error: "Wrong password." };
+}
+
+function logout_(token) {
+  ensureAllSheets_();
+  if (token) {
+    var hash = hashToken_(token);
+    var tokens = pruneSessionTokens_(readSessionTokens_(), Date.now())
+      .filter(function (t) { return t.h !== hash; });
+    writeSessionTokens_(tokens);
+  }
+  return { ok: true, loggedOut: true };
 }
 
 /* ---------------- sheets ---------------- */
