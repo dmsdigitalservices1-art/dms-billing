@@ -453,7 +453,7 @@ footer{color:var(--muted);text-align:center;font-size:13px;padding:26px 10px 6px
         <button class="btn" type="submit" id="gateSubmitBtn">Login &amp; Load Bills</button>
       </div>
     </form>
-    <p style="margin:16px 0 0;font-size:12px">Your bills live in the <b>DMS Billing</b> Google Sheet in your own Drive. The Sheet stays private — only this password can load or change the data.</p>
+    <p style="margin:16px 0 0;font-size:12px">Your bills live in the <b>DMS Billing</b> Google Sheet in your own Drive. The Sheet stays private. Login once on this device and it stays remembered for 1 year — use <b>Lock</b> to sign out.</p>
   </div>
 </div>
 
@@ -539,9 +539,11 @@ if(typeof module !== "undefined" && module.exports){
 if(typeof document !== "undefined"){
 (function(){
 var STORAGE_KEY = "dms-billing-bills-v1";
+var SESSION_KEY = "dms-billing-session-v1"; /* remembered-login token, this device only */
 var bills = loadBills();
 var editingId = null, invoiceId = null, collectId = null, openingTimer = null;
 var ownerPassword = "";          /* memory only, never saved on the device */
+var sessionToken = loadSessionToken(); /* long-lived token from login, saved per device */
 var driveConnected = false;      /* true after login + load from Sheet */
 var gateMode = "login";          /* "set" first time, then "login" */
 var pendingSync = null;          /* last failed Drive save, for Retry */
@@ -605,6 +607,38 @@ function saveBills(){
   catch(e){ toast("Could not save on this device. Download an Excel backup."); }
 }
 
+/* ---------- remembered login (per device) ---------- */
+function loadSessionToken(){
+  try{
+    var raw = localStorage.getItem(SESSION_KEY);
+    var parsed = raw ? JSON.parse(raw) : null;
+    if(parsed && parsed.token){
+      if(parsed.expiresAt && Date.parse(parsed.expiresAt) <= Date.now()){
+        localStorage.removeItem(SESSION_KEY);
+        return "";
+      }
+      return String(parsed.token);
+    }
+  }catch(e){}
+  return "";
+}
+function saveSessionToken(token, expiresAt){
+  sessionToken = token ? String(token) : "";
+  try{
+    if(sessionToken){
+      localStorage.setItem(SESSION_KEY,
+        JSON.stringify({token:sessionToken, expiresAt:expiresAt||""}));
+    }else{
+      localStorage.removeItem(SESSION_KEY);
+    }
+  }catch(e){}
+}
+function clearSessionToken(){ saveSessionToken("", ""); }
+function isAuthError(e){
+  return !!(e && (e.authFailed ||
+    /session expired|wrong password|login again/i.test(String(e.message||""))));
+}
+
 /* ---------- Google Drive Sheet sync ---------- */
 function setSync(state,msg){
   var pill = document.getElementById("syncPill");
@@ -615,7 +649,8 @@ function setSync(state,msg){
   var retry = document.getElementById("retrySyncBtn");
   if(retry) retry.style.display = pendingSync ? "" : "none";
   var refresh = document.getElementById("refreshDriveBtn");
-  if(refresh) refresh.style.display = (API_URL && driveConnected) ? "" : "none";
+  if(refresh) refresh.style.display =
+    (API_URL && (driveConnected || sessionToken)) ? "" : "none";
 }
 function driveNoticeText(){
   if(!API_URL){
@@ -627,8 +662,8 @@ function driveNoticeText(){
       "and sync across phone, tablet and laptop. This browser keeps only a cache copy for offline viewing. "+
       "Excel download below is an extra backup.";
   }
-  return "Drive sync is set up. Login with your owner password to load bills from your Google Drive Sheet. "+
-    "Until then, anything shown is only the offline cache on this device.";
+  return "Drive sync is set up. Login once with your owner password and this device stays "+
+    "remembered for 1 year. Until then, anything shown is only the offline cache on this device.";
 }
 function refreshDriveLabels(){
   var n = document.getElementById("driveNotice");
@@ -642,7 +677,8 @@ function refreshDriveLabels(){
   if(!API_URL) setSync("", "Drive sync not connected yet — saved on this device only");
 }
 function apiPost(action, payload){
-  var body = Object.assign({action:action, password:ownerPassword}, payload||{});
+  var body = Object.assign(
+    {action:action, password:ownerPassword, sessionToken:sessionToken}, payload||{});
   return fetch(API_URL, {
     method:"POST",
     headers:{"Content-Type":"text/plain;charset=utf-8"},
@@ -652,7 +688,16 @@ function apiPost(action, payload){
     if(!res.ok) throw new Error("Drive server replied "+res.status+".");
     return res.json();
   }).then(function(data){
-    if(!data || data.ok!==true) throw new Error((data && data.error) || "Drive sync failed.");
+    if(!data || data.ok!==true){
+      var err = new Error((data && data.error) || "Drive sync failed.");
+      err.authFailed = !!(data && data.authFailed) || isAuthError(err);
+      throw err;
+    }
+    /* login/setPassword issue a token; data calls may auto-renew its expiry */
+    if(data.sessionToken) saveSessionToken(data.sessionToken, data.sessionExpiresAt);
+    else if(data.sessionExpiresAt && sessionToken){
+      saveSessionToken(sessionToken, data.sessionExpiresAt);
+    }
     return data;
   });
 }
@@ -674,17 +719,28 @@ function runSyncOp(op){
 }
 function syncToDrive(op){
   if(!API_URL) return;
-  if(!driveConnected){
+  if(!driveConnected && !sessionToken && !ownerPassword){
     pendingSync = op;
     setSync("err","Not logged in to Drive — change saved on this device only. Login to sync.");
     return;
   }
   setSync("busy","Saving to Drive…");
   runSyncOp(op).then(function(){
+    driveConnected = true;
     if(pendingSync===op) pendingSync = null;
     setSync("ok","Saved to Drive ✓ — DMS Billing Sheet");
+    refreshDriveLabels();
   }).catch(function(e){
     pendingSync = op;
+    if(isAuthError(e)){
+      clearSessionToken();
+      ownerPassword = "";
+      driveConnected = false;
+      refreshDriveLabels();
+      setSync("err","Session expired — login again to save this change to Drive.");
+      showGate("login");
+      return;
+    }
     setSync("err","Drive save failed: "+e.message+" Change is in this device cache — tap Retry.");
     toast("Drive save failed. Tap Retry Save to Drive.");
   });
@@ -731,8 +787,8 @@ function showGate(mode){
   document.getElementById("gateTitle").textContent =
     mode==="set" ? "Set Owner Password" : "Owner Login";
   document.getElementById("gateText").textContent = mode==="set"
-    ? "First time: create your owner password (at least 6 characters). You will use it on phone, tablet and laptop to load your bills from Drive. Remember it — it cannot be recovered from the website."
-    : "Enter your owner password to load your bills from your Google Drive Sheet.";
+    ? "First time: create your owner password (at least 6 characters). This device then stays logged in for 1 year. Remember the password — you need it once on each new device, and it cannot be recovered from the website."
+    : "Enter your owner password once — this device then stays logged in for 1 year, so you will not be asked again on every open.";
   document.getElementById("gateSubmitBtn").textContent =
     mode==="set" ? "Set Password & Start" : "Login & Load Bills";
   gateError("");
@@ -746,9 +802,7 @@ function hideGate(){
   document.getElementById("gatePassword").value = "";
   document.getElementById("gateConfirm").value = "";
 }
-function initDriveGate(){
-  refreshDriveLabels();
-  if(!API_URL) return;
+function checkDriveStatusAndGate(){
   setSync("busy","Checking Drive sync…");
   fetch(API_URL+"?action=status",{redirect:"follow"})
     .then(function(res){ return res.json(); })
@@ -756,15 +810,42 @@ function initDriveGate(){
       if(!data || data.ok!==true) throw new Error((data&&data.error)||"Drive check failed.");
       showGate(data.passwordSet ? "login" : "set");
       setSync("busy", data.passwordSet
-        ? "Login to load bills from Drive"
+        ? "Login once — this device stays remembered for 1 year"
         : "Set your owner password to start Drive sync");
     })
     .catch(function(e){
       showGate("login");
       gateError("Could not reach your Drive Sheet backend ("+e.message+
-        "). Check internet, then try login. Bills on this device cache are not shown until login.");
+        "). Check internet, then try login.");
       setSync("err","Drive check failed — login to retry");
     });
+}
+function initDriveGate(){
+  refreshDriveLabels();
+  if(!API_URL) return;
+  if(sessionToken){
+    /* Remembered device: go straight to billing, no password prompt. */
+    setSync("busy","Welcome back — loading bills from Drive…");
+    loadFromDrive().then(function(){
+      hideGate();
+      if(pendingSync) syncToDrive(pendingSync);
+    }).catch(function(e){
+      if(isAuthError(e)){
+        /* token expired or revoked (e.g. Lock on this device) — login once again */
+        clearSessionToken();
+        ownerPassword = "";
+        checkDriveStatusAndGate();
+      }else{
+        /* network/server problem: keep the remembered login, show cache,
+           Refresh from Drive retries without a password */
+        setSync("err","Could not reach Drive ("+e.message+
+          "). Showing offline cache — tap Refresh from Drive to retry.");
+        refreshDriveLabels();
+      }
+    });
+    return;
+  }
+  checkDriveStatusAndGate();
 }
 function submitGate(ev){
   ev.preventDefault();
@@ -781,14 +862,21 @@ function submitGate(ev){
   ownerPassword = pw;
   var first = gateMode==="set" ? apiPost("setPassword",{}) : apiPost("login",{});
   first.then(function(){
+    /* apiPost saved the remembered-login token; password no longer needed.
+       (If an old backend returned no token, keep the password in memory
+       as a fallback for this session only.) */
+    if(sessionToken) ownerPassword = "";
     return loadFromDrive();
   }).then(function(){
     hideGate();
-    toast("Bills loaded from your Drive Sheet.");
+    toast(sessionToken
+      ? "Logged in — this device will stay remembered."
+      : "Bills loaded from your Drive Sheet.");
     if(pendingSync) syncToDrive(pendingSync);
   }).catch(function(e){
     ownerPassword = "";
     driveConnected = false;
+    if(isAuthError(e)) clearSessionToken();
     gateError(e.message+" Check the password and internet, then try again.");
   }).then(function(){
     btn.disabled = false;
@@ -796,14 +884,25 @@ function submitGate(ev){
   });
 }
 function lockApp(){
-  ownerPassword = "";
-  driveConnected = false;
-  pendingSync = null;
-  bills = [];
-  renderAll(); resetForm();
-  refreshDriveLabels();
-  setSync("busy","Locked — login to load bills from Drive");
-  showGate("login");
+  /* Lock = sign out this device: revoke its remembered token on the
+     server, clear it locally, then show the password gate. Other
+     devices stay logged in. Works offline too (local clear always). */
+  var finish = function(){
+    clearSessionToken();
+    ownerPassword = "";
+    driveConnected = false;
+    pendingSync = null;
+    bills = [];
+    renderAll(); resetForm();
+    refreshDriveLabels();
+    setSync("busy","Signed out on this device — login to load bills from Drive");
+    showGate("login");
+  };
+  if(API_URL && sessionToken){
+    apiPost("logout",{}).then(finish).catch(finish);
+  }else{
+    finish();
+  }
 }
 
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
@@ -1317,10 +1416,18 @@ document.getElementById("retrySyncBtn").addEventListener("click",function(){
   if(pendingSync) syncToDrive(pendingSync);
 });
 document.getElementById("refreshDriveBtn").addEventListener("click",function(){
-  if(API_URL && driveConnected){
+  if(API_URL && (driveConnected || sessionToken)){
     if(pendingSync && !window.confirm("One change has not saved to Drive yet. Refreshing will replace this device cache with the Drive copy. Continue?")) return;
     loadFromDrive().then(function(){ toast("Refreshed from Drive."); })
-      .catch(function(){ toast("Refresh failed. Showing device cache."); });
+      .catch(function(e){
+        if(isAuthError(e)){
+          clearSessionToken();
+          ownerPassword = "";
+          checkDriveStatusAndGate();
+        }else{
+          toast("Refresh failed. Showing device cache.");
+        }
+      });
   }
 });
 document.getElementById("lockBtn").addEventListener("click",lockApp);

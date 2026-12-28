@@ -1,55 +1,93 @@
-# DMS Billing Website (Vercel-ready)
+# DMS Billing Website (Vercel + Google Drive Sheet backend)
 
-Standalone single-file billing website for **DMS — Digital Marketing Service & Academy**.
+Standalone billing website for **DMS — Digital Marketing Service & Academy**.
 Black + gold `#FFB000` + orange `#FF6A00`, English UI, mobile / tablet / laptop friendly.
+
+Bills live in Leo's own **Google Drive Sheet "DMS Billing"** (Muthu Maligai style),
+so phone, tablet and laptop all see the same bills. Excel download is an extra backup.
 
 ## Files
 
-- `index.html` — the complete app (opening animation, dashboard, bills, invoice PDF, Excel backup/restore)
+- `index.html` — the complete app (opening animation, dashboard, bills, invoice PDF,
+  Excel backup/restore, Drive sync + owner password gate)
+- `apps-script/Code.gs` — Google Apps Script backend bound to the "DMS Billing" Sheet
 - `vercel.json` — Vercel static-site settings (no build step needed)
 
 ## Features
 
-- Dynamic opening: D (white) from left, M (orange) from top, S (white) from right join as DMS over a glowing orange cross/X, letters keep moving, services/platforms scattered floating (not rows), Skip + Replay, ~6.5 seconds
-- Dashboard: today income, this-month income, pending balance, total bills, recent bills
-- Create bill: customer, phone, service rows (qty × amount, no preset prices), discount, amount paid, Cash/UPI/Card/Bank, date, notes
+- Dynamic opening: D (white) from left, M (orange) from top, S (white) from right join as DMS
+  over a glowing orange cross/X, letters keep moving, services/platforms scattered floating
+  (not rows), Skip + Replay, ~6.5 seconds
+- Owner password gate when Drive sync is connected: set the password once, then login
+  **once per device** — the device stays remembered for **1 year** (365 days, auto-renewed
+  when used near expiry), so phone/tablet/laptop open straight to billing with no password
+  prompt. Each device gets its own session token; only its SHA-256 hash is stored in the
+  Sheet. The password itself is never saved on the device. **Lock** button signs out that
+  device only (revokes its token); other devices stay logged in. The password is asked
+  again only on a new device, after Lock, or if the token expires/is revoked.
+- Dashboard: today income, this-month income, pending balance, total bills, recent bills,
+  plus a sync status pill (Saving… / Saved to Drive ✓ / error with Retry)
+- Create bill: customer, phone, service rows (qty × amount, no preset prices), discount,
+  amount paid, Cash/UPI/Card/Bank, date, notes
 - Partial payments keep the exact balance pending; collect the balance later from Bill History
 - Bill history with search and Fully Paid / Pending filter, edit and delete
-- DMS invoice with **Download PDF** and **Send PDF to Customer** (phone share sheet with the PDF attached where supported; otherwise PDF downloads and WhatsApp opens to the customer number to attach it)
-- **Excel backend:** Download Excel Backup (.xlsx with `Bills`, `Items`, `Payments` sheets) and Import/Restore from Excel
+- DMS invoice with **Download PDF** and **Send PDF to Customer** (phone share sheet with the
+  PDF attached where supported; otherwise PDF downloads and WhatsApp opens to the customer number)
+- **Excel backup:** Download Excel Backup (.xlsx with `Bills`, `Items`, `Payments` sheets)
+  and Import/Restore from Excel (restore also saves back to the Drive Sheet when connected)
 
-## Important: where data lives
+## Where data lives — honest version
 
-Bills are saved in the browser on the device being used (`localStorage`).
-There is **no shared backend**, so bills created on the phone do not automatically
-appear on the laptop. Use the Excel backup to move/restore data between devices,
-and download a backup regularly. Anyone who can open the site on that device can
-see the bills stored in that browser — there is no login in this version.
+- **Drive sync connected (`API_URL` set):** the Google Sheet "DMS Billing" in Leo's Drive is
+  the real record. Tabs: `Bills`, `Items`, `Payments`, `Settings`. Every create / edit /
+  delete / collect saves to the Sheet; the browser keeps only a cache copy for offline viewing,
+  clearly labelled. If a Drive save fails, the change stays in the device cache and a
+  **Retry Save to Drive** button appears — do not clear browser data until it says Saved to Drive ✓.
+- **Drive sync not connected (`API_URL` empty):** bills are saved only in that browser on that
+  device (`localStorage`), the site shows "Drive sync not connected yet", and phone/laptop do
+  not sync. First login after connecting offers to upload existing device bills to the empty Sheet.
+- **Security:** the Sheet itself stays **private in Leo's Drive — never share it**. The Apps Script
+  web app runs as Leo with access "Anyone" so the website can call it, but every data action
+  requires the owner password or a valid remembered-device session token; only a salted
+  SHA-256 hash of the password (and hashes of session tokens, with expiry) is stored in
+  the `Settings` tab, never plain secrets, and no data is returned without one of them.
+  If the password is forgotten, Leo can open the Sheet himself and clear the
+  `passwordHash` / `passwordSalt` rows in `Settings`, then set a new password on the site.
 
 Excel and PDF generation load libraries from a CDN (SheetJS, jsPDF), so those two
-actions need internet. Core billing works without them and shows a clear error
-message if a library cannot load.
+actions need internet. Core billing shows a clear error message if a library cannot load.
+
+## One-time setup: Google Drive Sheet backend
+
+1. In the **DMS Google Drive** (dms.digitalservices1@gmail.com), create a new Google Sheet
+   named exactly **DMS Billing**.
+2. In that Sheet: **Extensions → Apps Script**. Delete any sample code, paste the full
+   contents of `apps-script/Code.gs`, and save (name the project e.g. "DMS Billing Backend").
+3. In Apps Script: **Deploy → New deployment → Web app**.
+   - Description: `DMS Billing backend`
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+   - Click **Deploy**, approve the permissions Google asks for (it is Leo's own Sheet).
+4. Copy the **Web app URL** — it ends with `/exec`.
+5. Open `index.html`, find `const API_URL = "";` near the top of the script
+   (search for `API_URL`), and paste the URL between the quotes:
+   `const API_URL = "https://script.google.com/macros/s/XXXX/exec";`
+6. Push `index.html` (and this README + `apps-script/Code.gs` for reference) to the
+   GitHub repo `dmsdigitalservices1-art/dms-billing`. Vercel auto-deploys.
+   - Note: only `index.html` is served by Vercel; `Code.gs` in the repo is just a backup copy.
+     The live backend is the Apps Script deployment in Drive. If `Code.gs` changes later,
+     paste it into Apps Script again and use **Deploy → Manage deployments → Edit → New version**
+     (keep the same `/exec` URL).
+7. Open https://dms-billing.vercel.app — after the DMS opening, set the **owner password**
+   (at least 6 characters, remember it). Bills now load/save from the Drive Sheet.
+   Login once on each phone/tablet/laptop; that device then stays remembered for 1 year
+   and opens straight to billing. Use **Lock** to sign out a device.
 
 ## Deploy on Vercel (free)
 
-No build command, no framework, no environment variables.
-
-Option A — GitHub (recommended, auto-deploys on every push):
-
-1. Create a new GitHub repository, e.g. `dms-billing`.
-2. Upload `index.html`, `vercel.json`, and this `README.md` to the repo root
-   (GitHub web: **Add file → Upload files**).
-3. Go to https://vercel.com → **Add New → Project** → import the `dms-billing` repo.
-4. Framework Preset: **Other**. Build Command: leave empty. Output Directory: leave empty.
-5. Click **Deploy**. Vercel gives a live link like `https://dms-billing.vercel.app`.
-
-Option B — Vercel CLI:
-
-```bash
-cd dms-billing-vercel
-npx vercel        # first time: log in and link the project
-npx vercel --prod # deploy to production
-```
+Already live at https://dms-billing.vercel.app (project `dms-billing`, team `dms-9368`,
+imported from GitHub repo `dmsdigitalservices1-art/dms-billing`, Framework Preset **Other**,
+no build command). Every push to `main` auto-deploys.
 
 ## Local test
 
@@ -58,3 +96,11 @@ cd dms-billing-vercel
 python3 -m http.server 8080
 # open http://localhost:8080
 ```
+
+## Updating the backend (remember-login)
+
+If `apps-script/Code.gs` changes (e.g. the remember-login update), paste the new code into
+Apps Script, then **Deploy → Manage deployments → Edit → New version → Deploy** so the same
+`/exec` URL serves the new code, and push the updated `index.html` to GitHub (Vercel
+auto-deploys). Existing bills and the owner password stay as they are; each device logs in
+once after the update and is then remembered for 1 year.
