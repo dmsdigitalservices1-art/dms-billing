@@ -2,7 +2,8 @@
  * DMS Billing — Google Sheet backend (Muthu Maligai style)
  *
  * Bound to a Google Sheet named "DMS Billing" in Leo's own Drive.
- * Tabs: Bills, Items, Payments, Settings (created automatically).
+ * Tabs: Bills, Items, Payments, Customers, Settings (created automatically).
+ * Customers tab holds Leo's registered customer details for his work.
  *
  * Login (Muthu Maligai concept): Name + Phone number only.
  * No PIN, no password. First login registers the owner name+phone
@@ -35,6 +36,8 @@ var HEADERS = {
     "Created At", "Updated At"],
   Items: ["Bill ID", "Bill Number", "Service", "Qty", "Amount", "Line Total"],
   Payments: ["Payment ID", "Bill ID", "Bill Number", "Date", "Amount", "Mode"],
+  Customers: ["Customer ID", "Name", "Phone", "Business", "Address", "Email",
+    "Service Interest", "Notes", "Registered At", "Updated At"],
   Settings: ["Key", "Value"]
 };
 
@@ -89,6 +92,9 @@ function doPost(e) {
       else if (action === "saveBill") result = saveBill_(body.bill);
       else if (action === "deleteBill") result = deleteBill_(body.billId);
       else if (action === "collectPayment") result = collectPayment_(body.billId, body.payment);
+      else if (action === "listCustomers") result = { ok: true, customers: listCustomers_() };
+      else if (action === "saveCustomer") result = saveCustomer_(body.customer);
+      else if (action === "deleteCustomer") result = deleteCustomer_(body.customerId);
       else return { ok: false, error: "Unknown action: " + action };
       if (auth.sessionExpiresAt) result.sessionExpiresAt = auth.sessionExpiresAt;
       return result;
@@ -264,7 +270,7 @@ function ensureSheet_(name) {
 }
 
 function ensureAllSheets_() {
-  ["Bills", "Items", "Payments", "Settings"].forEach(function (name) {
+  ["Bills", "Items", "Payments", "Customers", "Settings"].forEach(function (name) {
     ensureSheet_(name);
   });
 }
@@ -483,4 +489,104 @@ function collectPayment_(billId, payment) {
     mode: String(payment.mode || "Cash")
   });
   return saveBill_(bill);
+}
+
+/* ---------------- customer registration ----------------
+   Leo maintains customer details for his work in the Customers tab.
+   Phone is the unique key: registering the same phone twice is
+   blocked and the existing customer is returned, never duplicated. */
+
+function dateTimeStr_(v) {
+  if (v instanceof Date) {
+    return Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
+  }
+  return String(v || "");
+}
+
+function customerFromRow_(r) {
+  return {
+    id: String(r["Customer ID"]),
+    name: String(r["Name"] || ""),
+    phone: normalizeOwnerPhone_(r["Phone"]) || String(r["Phone"] || ""),
+    business: String(r["Business"] || ""),
+    address: String(r["Address"] || ""),
+    email: String(r["Email"] || ""),
+    serviceInterest: String(r["Service Interest"] || ""),
+    notes: String(r["Notes"] || ""),
+    registeredAt: dateTimeStr_(r["Registered At"]),
+    updatedAt: dateTimeStr_(r["Updated At"])
+  };
+}
+
+function listCustomers_() {
+  return readRows_("Customers").map(customerFromRow_);
+}
+
+function saveCustomer_(customer) {
+  if (!customer) return { ok: false, error: "Customer details are missing." };
+  var name = String(customer.name || "").trim();
+  var phone = normalizeOwnerPhone_(customer.phone);
+  var email = String(customer.email || "").trim();
+  if (!name) return { ok: false, error: "Enter the customer name." };
+  if (!phone) {
+    return { ok: false,
+      error: "Enter a valid 10-digit mobile number (starting with 6, 7, 8 or 9)." };
+  }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "Enter a valid email address, or leave it empty." };
+  }
+  var id = String(customer.id || Utilities.getUuid());
+  var rows = readRows_("Customers");
+
+  /* duplicate phone check: same phone on a different customer */
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i]["Customer ID"]) !== id &&
+        normalizeOwnerPhone_(rows[i]["Phone"]) === phone) {
+      var existing = customerFromRow_(rows[i]);
+      return { ok: false, duplicate: true, existing: existing,
+        error: "This phone number is already registered for " +
+          existing.name + ". Edit that customer instead of registering again." };
+    }
+  }
+
+  var existingRow = rows.filter(function (r) {
+    return String(r["Customer ID"]) === id;
+  })[0];
+  var registeredAt = existingRow
+    ? (dateTimeStr_(existingRow["Registered At"]) || nowStr_())
+    : (dateTimeStr_(customer.registeredAt) || nowStr_());
+  var row = [
+    id, name, phone,
+    String(customer.business || "").trim(),
+    String(customer.address || "").trim(),
+    email,
+    String(customer.serviceInterest || "").trim(),
+    String(customer.notes || "").trim(),
+    registeredAt, nowStr_()
+  ];
+  var sheet = ensureSheet_("Customers");
+  var rowNum;
+  if (existingRow) {
+    sheet.getRange(existingRow._row, 1, 1, HEADERS.Customers.length).setValues([row]);
+    rowNum = existingRow._row;
+  } else {
+    sheet.appendRow(row);
+    rowNum = sheet.getLastRow();
+  }
+  /* keep phone as text so Sheets does not reformat it */
+  sheet.getRange(rowNum, 3).setNumberFormat("@");
+  return { ok: true, customer: {
+    id: id, name: name, phone: phone,
+    business: row[3], address: row[4], email: email,
+    serviceInterest: row[6], notes: row[7],
+    registeredAt: registeredAt, updatedAt: row[9]
+  } };
+}
+
+function deleteCustomer_(customerId) {
+  if (!customerId) return { ok: false, error: "Missing customer ID." };
+  deleteRowsWhere_("Customers", function (r) {
+    return String(r["Customer ID"]) === String(customerId);
+  });
+  return { ok: true, customerId: String(customerId) };
 }
